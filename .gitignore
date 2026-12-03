@@ -1,0 +1,10 @@
+.env
+.env.*
+*-keypair.json
+keypairs/
+node_modules/
+target/
+.next/
+.omc/
+.anchor/
+test-ledger/
