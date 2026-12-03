@@ -1,10 +1,20 @@
+# Secrets
 .env
 .env.*
+!.env.example
 *-keypair.json
 keypairs/
-node_modules/
-target/
-.next/
+
+# Build output (symlinked to the WSL filesystem)
+target
+node_modules
+.next
+.anchor
+test-ledger
+.yarn
+.surfpool
+**/*.rs.bk
+.DS_Store
+
+# Local tooling
 .omc/
-.anchor/
-test-ledger/
