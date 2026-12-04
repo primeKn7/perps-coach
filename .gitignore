@@ -5,16 +5,12 @@
 *-keypair.json
 keypairs/
 
-# Build output (symlinked to the WSL filesystem)
-target
+# Build output (node_modules is symlinked to the WSL filesystem)
 node_modules
-.next
-.anchor
-test-ledger
-.yarn
-.surfpool
-**/*.rs.bk
+dist
+*.tsbuildinfo
 .DS_Store
 
 # Local tooling
 .omc/
+.claude/
