@@ -13,21 +13,23 @@ Projet hackathon Solana (Perps & Prediction Markets, deadline 8 déc. 2026 16h E
 ## Arborescence
 
 - `src/core/jupiter.ts` — constantes Jupiter Perps (programme, pool, custodies), PDA de positions, décodage des events Anchor `emit_cpi`.
+- `src/core/jupApi.ts` — **source par défaut** : API `perps-api.jup.ag/v1` (`/trades?walletAddress=&start=0&end=N` = tout l'historique, `/positions`), regroupement en trades, positions ouvertes.
 - `src/core/fetchHistory.ts` — RPC : signatures des 9 PDA puis transactions (batch JSON-RPC, retries 429/5xx).
 - `src/core/trades.ts` — events → trades (PnL brut, frais trading/borrow/liquidation, net).
 - `src/core/stats.ts` — ventilations, insights (texte FR), formatters.
 - `src/core/risk.ts` — estimation du risque (Wilson + lissage bayésien vers le taux global).
 - `src/core/csv.ts` — exports Koinly / CoinTracker / brut.
-- `src/data.ts` — réglages + cache localStorage, chargement démo.
+- `src/data.ts` — réglages (source `api` | `rpc`), cache localStorage du mode RPC, chargement démo.
 - `src/App.tsx`, `src/styles.css` — UI.
-- `public/demo/demo.json` — snapshot démo (`npm run snapshot -- <wallet> demo [max]`, `RPC_URL` optionnel).
+- `public/demo/demo-api.json` — snapshot démo, réponses API brutes (`npm run snapshot -- <wallet> [nom]`). Wallet `Dwuj6t…xvso` : 524 trades, 46 liquidations.
 - `scripts/find-demo.ts` — cherche des wallets avec liquidations (lent sur RPC public).
 
 ## Faits vérifiés
 
 - Montants USD à 6 décimales. `positionSizeUsd` = taille **après** l'event (0 = fermé).
 - `feeUsd` = frais de position + funding (borrow). Net = Σ pnlDelta signé − frais ; vérifié contre le cash-flow réel sur >20 trades (test).
-- À valider : frais de liquidation sur une vraie liquidation.
+- API : montants en chaînes USD à 2 décimales ; `size` = delta positif ; `collateralUsdDelta` < 0 = collatéral déposé ; `fee` = total (base + impact + borrow + liquidation) ; `pnl` brut sur les decreases.
+- Frais de liquidation validés : net = Σ pnl − Σ fee = flux de collatéral réel, liquidations comprises (test sur fixture API).
 
 ## Règles
 

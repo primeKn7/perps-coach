@@ -13,14 +13,14 @@ npm test         # tests du cœur (décodage, trades, stats, risque, CSV)
 npm run build
 ```
 
-Bouton « Voir un exemple » : charge `public/demo/demo.json` sans RPC.
+Bouton « Voir un exemple » : charge `public/demo/demo-api.json` (un vrai wallet : 524 trades, 46 liquidations) sans réseau.
 
-Pour un vrai wallet, le RPC public Solana marche mais est lent. Une clé RPC gratuite (Helius, Triton…) se colle dans les réglages de la page d'accueil ; elle reste dans le localStorage du navigateur.
+Pour un vrai wallet, la source par défaut est l'API publique Jupiter Perps (`perps-api.jup.ag`) : tout l'historique et les positions ouvertes en une seconde. Le mode « On-chain (vérification) » des réglages décode directement les events du programme via RPC (plus lent ; une clé RPC Helius/Triton se colle dans les réglages et reste dans le localStorage).
 
 ## Régénérer la démo
 
 ```bash
-RPC_URL=https://... npm run snapshot -- <wallet> demo 1500
+npm run snapshot -- <wallet>          # écrit public/demo/demo-api.json
 ```
 
 Plus de détails : [VISION.md](VISION.md), [AGENTS.md](AGENTS.md).

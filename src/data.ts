@@ -1,22 +1,26 @@
-// Loading a wallet's events: demo snapshot, localStorage cache, RPC.
+// Loading a wallet: Jupiter Perps API (default, fast), or on-chain events via RPC (verification mode), or the demo.
 import { fetchHistory, PUBLIC_RPC, type Progress } from "./core/fetchHistory";
 import type { PerpEvent } from "./core/jupiter";
-import { dedupeEvents } from "./core/trades";
+import { fetchApiTrades, fetchOpenPositions, toOpenPosition, tradesFromApi, type OpenPosition } from "./core/jupApi";
+import { buildTrades, dedupeEvents, type Trade } from "./core/trades";
+
+export type Source = "api" | "rpc";
 
 export interface Settings {
+  source: Source;
   rpcUrl: string;
   maxTransactions: number;
 }
 
 const SETTINGS_KEY = "perps-coach:settings";
 const CACHE_PREFIX = "perps-coach:v1:";
+const DEFAULTS: Settings = { source: "api", rpcUrl: "", maxTransactions: 1500 };
 
 export function loadSettings(): Settings {
   try {
-    const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}");
-    return { rpcUrl: s.rpcUrl ?? "", maxTransactions: s.maxTransactions ?? 1500 };
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") };
   } catch {
-    return { rpcUrl: "", maxTransactions: 1500 };
+    return DEFAULTS;
   }
 }
 
@@ -26,10 +30,11 @@ export function saveSettings(s: Settings) {
 
 export interface Dataset {
   wallet: string;
-  events: PerpEvent[];
+  trades: Trade[];
+  positions: OpenPosition[];
   fetchedAt: string;
   truncated: boolean;
-  source: "demo" | "rpc" | "cache";
+  source: "demo" | "api" | "rpc";
 }
 
 interface CacheEntry {
@@ -56,14 +61,40 @@ function writeCache(wallet: string, entry: CacheEntry) {
 }
 
 export async function loadDemo(): Promise<Dataset> {
-  const res = await fetch(`${import.meta.env.BASE_URL}demo/demo.json`);
-  if (!res.ok) throw new Error("Démo introuvable (public/demo/demo.json).");
+  const res = await fetch(`${import.meta.env.BASE_URL}demo/demo-api.json`);
+  if (!res.ok) throw new Error("Démo introuvable (public/demo/demo-api.json).");
   const d = await res.json();
-  return { wallet: d.wallet, events: d.events, fetchedAt: d.fetchedAt, truncated: d.truncated, source: "demo" };
+  return {
+    wallet: d.wallet,
+    trades: tradesFromApi(d.trades),
+    positions: (d.positions ?? []).map(toOpenPosition),
+    fetchedAt: d.fetchedAt,
+    truncated: false,
+    source: "demo",
+  };
 }
 
-/** Fetch a wallet's history, reusing cached transactions and only pulling new ones. */
-export async function loadWallet(
+export function loadWallet(wallet: string, settings: Settings, onProgress: (p: Progress) => void, signal: AbortSignal) {
+  return settings.source === "rpc" ? loadFromRpc(wallet, settings, onProgress, signal) : loadFromApi(wallet, signal);
+}
+
+async function loadFromApi(wallet: string, signal: AbortSignal): Promise<Dataset> {
+  const [rows, positions] = await Promise.all([
+    fetchApiTrades(wallet, signal),
+    fetchOpenPositions(wallet, signal).catch(() => []),
+  ]);
+  return {
+    wallet,
+    trades: tradesFromApi(rows),
+    positions,
+    fetchedAt: new Date().toISOString(),
+    truncated: false,
+    source: "api",
+  };
+}
+
+/** Verification mode: decode the on-chain events ourselves, reusing cached transactions. */
+async function loadFromRpc(
   wallet: string,
   settings: Settings,
   onProgress: (p: Progress) => void,
@@ -85,7 +116,15 @@ export async function loadWallet(
     truncated: res.truncated,
   };
   writeCache(wallet, entry);
-  return { wallet, events, fetchedAt: entry.fetchedAt, truncated: entry.truncated, source: "rpc" };
+  const positions = await fetchOpenPositions(wallet, signal).catch(() => []);
+  return {
+    wallet,
+    trades: buildTrades(events),
+    positions,
+    fetchedAt: entry.fetchedAt,
+    truncated: entry.truncated,
+    source: "rpc",
+  };
 }
 
 export function download(filename: string, content: string) {

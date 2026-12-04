@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from "react";
 import type { Progress } from "./core/fetchHistory";
 import { isValidAddress, TRADABLE } from "./core/jupiter";
-import { buildTrades, closedTrades, type Trade } from "./core/trades";
+import { closedTrades, type Trade } from "./core/trades";
+import type { OpenPosition } from "./core/jupApi";
 import {
   breakdowns,
   fmtDuration,
@@ -34,7 +35,11 @@ export default function App() {
       setView({ kind: "report", data });
     } catch (e) {
       if (ctrl.signal.aborted) return setView({ kind: "home" });
-      setView({ kind: "home", error: `Échec de la récupération : ${(e as Error).message}. Essaie avec ton propre RPC (réglages).` });
+      const hint =
+        settings.source === "rpc"
+          ? "Essaie avec ton propre RPC (réglages)."
+          : "L'API Jupiter ne répond pas : réessaie, ou passe en mode on-chain (réglages).";
+      setView({ kind: "home", error: `Échec de la récupération : ${(e as Error).message}. ${hint}` });
     }
   }
 
@@ -70,7 +75,7 @@ export default function App() {
       {view.kind === "loading" && (
         <Loading
           progress={view.progress}
-          publicRpc={!settings.rpcUrl}
+          publicRpc={settings.source === "rpc" && !settings.rpcUrl}
           onCancel={() => {
             abort.current?.abort();
             setView({ kind: "home" });
@@ -80,7 +85,8 @@ export default function App() {
       {view.kind === "report" && <Report data={view.data} onBack={() => setView({ kind: "home" })} />}
       <footer className="footer">
         Outil d'analyse en lecture seule : aucune connexion de wallet, aucune signature. Les estimations viennent de ton
-        propre historique et ne sont pas des conseils financiers. Données : événements on-chain du programme Jupiter Perps.
+        propre historique et ne sont pas des conseils financiers. Données : API publique Jupiter Perps, ou événements
+        on-chain du programme Jupiter Perps en mode vérification. Chaque trade renvoie vers sa transaction sur Solscan.
       </footer>
     </div>
   );
@@ -135,11 +141,36 @@ function Home(props: {
           Voir un exemple →
         </button>
         <button className="link" onClick={() => setOpen(!open)}>
-          {open ? "Masquer les réglages" : "Réglages RPC"}
+          {open ? "Masquer les réglages" : "Réglages"}
         </button>
       </div>
       {open && (
         <div className="settings card">
+          <label>
+            Source des données
+            <div className="seg">
+              <button
+                type="button"
+                className={props.settings.source === "api" ? "on" : ""}
+                onClick={() => props.onSettings({ ...props.settings, source: "api" })}
+              >
+                API Jupiter (rapide)
+              </button>
+              <button
+                type="button"
+                className={props.settings.source === "rpc" ? "on" : ""}
+                onClick={() => props.onSettings({ ...props.settings, source: "rpc" })}
+              >
+                On-chain (vérification)
+              </button>
+            </div>
+          </label>
+          <p className="hint">
+            L'API publique de Jupiter renvoie tout l'historique en quelques secondes. Le mode on-chain décode nous-mêmes
+            les événements du programme Jupiter Perps via un RPC Solana : plus lent, mais sans tiers de confiance.
+          </p>
+          {props.settings.source === "rpc" && (
+            <>
           <label>
             URL RPC Solana (optionnel)
             <input
@@ -166,12 +197,14 @@ function Home(props: {
               ))}
             </select>
           </label>
+            </>
+          )}
         </div>
       )}
       <div className="how">
         <div>
           <b>1. Reconstruction</b>
-          <span>Chaque ouverture, réduction, fermeture et liquidation, lue directement dans les événements on-chain.</span>
+          <span>Chaque ouverture, réduction, fermeture et liquidation, avec le lien vers sa transaction on-chain.</span>
         </div>
         <div>
           <b>2. Vrais frais</b>
@@ -190,7 +223,7 @@ function Loading({ progress, publicRpc, onCancel }: { progress: Progress | null;
   const pct = progress && progress.total ? progress.done / progress.total : 0;
   const label =
     !progress
-      ? "Préparation…"
+      ? "Lecture de ton historique Jupiter Perps…"
       : progress.phase === "signatures"
         ? `Recherche de tes positions (${progress.done}/${progress.total} comptes)…`
         : `Lecture des transactions : ${progress.done} / ${progress.total}`;
@@ -217,7 +250,7 @@ function Loading({ progress, publicRpc, onCancel }: { progress: Progress | null;
 // ---------------------------------------------------------------- report
 
 function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
-  const all = useMemo(() => buildTrades(data.events), [data]);
+  const all = data.trades;
   const closed = useMemo(() => closedTrades(all), [all]);
   const s = useMemo(() => summarize(closed), [closed]);
   const b = useMemo(() => breakdowns(closed), [closed]);
@@ -304,6 +337,8 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
           <Equity trades={closed} />
         </div>
       </section>
+
+      {data.positions.length > 0 && <OpenPositions positions={data.positions} trades={closed} />}
 
       <Simulator trades={closed} />
 
@@ -423,6 +458,49 @@ function Breakdown({ title, rows }: { title: string; rows: GroupRow[] }) {
   );
 }
 
+// ---------------------------------------------------------------- open positions
+
+function OpenPositions({ positions, trades }: { positions: OpenPosition[]; trades: Trade[] }) {
+  return (
+    <section className="card">
+      <h3>Tes positions ouvertes maintenant</h3>
+      <div className="positions">
+        {positions.map((p) => {
+          const r = estimateRisk(trades, { leverage: p.leverage, asset: p.asset, side: p.side });
+          const liq = r.liquidation;
+          const level = liq.smoothed >= 0.25 || p.distanceToLiquidation < 0.03 ? "bad" : liq.smoothed >= 0.1 ? "warn" : "good";
+          return (
+            <div key={p.key} className={`position ${level}`}>
+              <div className="position-head">
+                <b>
+                  {p.side === "long" ? "Long" : "Short"} {p.asset} ×{p.leverage.toFixed(1)}
+                </b>
+                <span className={p.pnlAfterFees >= 0 ? "good" : "bad"}>{fmtUsd(p.pnlAfterFees, true)} après frais</span>
+              </div>
+              <p className="muted small">
+                Taille {fmtUsd(p.sizeUsd)} · marge {fmtUsd(p.collateralUsd)} · entrée {fmtPrice(p.entryPrice)} · prix
+                actuel {fmtPrice(p.markPrice)}
+              </p>
+              <p>
+                Liquidation à <b>{fmtPrice(p.liquidationPrice)}</b> : encore{" "}
+                <b className={p.distanceToLiquidation < 0.03 ? "bad" : ""}>{fmtPct1(p.distanceToLiquidation)}</b> de
+                mouvement contre toi.
+              </p>
+              <p className="sentence">
+                {liq.n === 0
+                  ? `Tu n'as jamais clôturé de trade autour de ×${p.leverage.toFixed(0)} : aucun historique pour juger.`
+                  : `Sur tes ${liq.n} trades similaires (${r.filters.join(", ")}), tu as été liquidé ${liq.k} fois. Risque estimé ≈ ${fmtPct(liq.smoothed)}.`}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+const fmtPct1 = (x: number) => `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
+
 // ---------------------------------------------------------------- simulator
 
 function Simulator({ trades }: { trades: Trade[] }) {
@@ -494,7 +572,8 @@ function Simulator({ trades }: { trades: Trade[] }) {
                 Sur tes <b>{liq.n}</b> trades similaires ({r.filters.join(", ")}), tu as été liquidé{" "}
                 <b>{liq.k} fois</b>
                 {liq.raw != null && ` (${fmtPct(liq.raw)})`}. Intervalle de confiance à 95 % :{" "}
-                {fmtPct(liq.low)} – {fmtPct(liq.high)}.
+                {fmtPct(liq.low)} – {fmtPct(liq.high)}. Ces trades duraient en général{" "}
+                {fmtDuration(r.medianDurationSec)}.
               </p>
               <div className="sim-stats">
                 <span>

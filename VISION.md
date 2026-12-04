@@ -18,16 +18,18 @@ Les traders de perps sur Jupiter ne connaissent pas leur vrai PnL. L'interface m
 Une app web, en lecture seule (aucune signature, aucune connexion de wallet) :
 
 1. **Colle ton adresse** Solana.
-2. **Historique reconstruit** depuis la chaîne : chaque trade (ouvert, fermé, liquidé) avec PnL net après tous les frais.
+2. **Historique reconstruit** (API Jupiter Perps, vérifiable on-chain) : chaque trade (ouvert, fermé, liquidé) avec PnL net après tous les frais.
 3. **Mauvaises habitudes** : ventilation par levier, actif, sens, heure, jour, durée ; insights rédigés (« les frais mangent 68 % de ton brut », « au-dessus de ×20 tu perds… »).
 4. **Simulateur de risque perso** : choisis actif / sens / levier → probabilité de liquidation et de gain d'après tes trades similaires (intervalle de confiance, lissage pour petits échantillons).
-5. **Export fiscal** CSV Koinly / CoinTracker.
+5. **Positions ouvertes** : distance à la liquidation et risque perso pour chaque position en cours.
+6. **Export fiscal** CSV Koinly / CoinTracker.
 
 ## 3. Comment ça marche
 
-- Les positions Jupiter Perps sont des PDA déterministes (9 par wallet). On récupère leurs signatures via RPC.
-- Chaque transaction contient des events Anchor (`emit_cpi`) qu'on décode : increase / decrease / liquidation, avec frais et PnL.
-- Tout tourne dans le navigateur. RPC public par défaut, RPC perso (Helius, etc.) configurable. Cache localStorage : seules les nouvelles transactions sont téléchargées.
+- Source par défaut : l'API publique Jupiter Perps (`/v1/trades`, `/v1/positions`). Chaque action (increase / decrease / liquidation) porte ses frais (base, borrow, liquidation), son PnL brut et son hash de transaction.
+- On regroupe les actions par compte de position : un trade va de taille 0 à taille 0 (ou liquidation). PnL net = Σ PnL brut − Σ frais, et il est égal au flux réel de collatéral (testé).
+- Mode vérification : les positions sont des PDA déterministes (9 par wallet) ; on récupère leurs signatures via RPC et on décode les events Anchor (`emit_cpi`). Cache localStorage.
+- Tout tourne dans le navigateur, aucun backend.
 
 ## 4. Pourquoi c'est intéressant pour le hackathon
 
@@ -37,6 +39,6 @@ Une app web, en lecture seule (aucune signature, aucune connexion de wallet) :
 
 ## 5. Limites connues
 
-- RPC public lent et limité : un RPC perso est recommandé pour les gros wallets.
-- Sémantique des frais de liquidation encore à valider sur une vraie liquidation.
+- Dépend de la disponibilité de l'API Jupiter ; le mode on-chain reste possible (RPC public lent, RPC perso recommandé).
+- Le risque estimé est statistique (tes trades passés similaires), pas un modèle de marché.
 - Pas un conseil financier.

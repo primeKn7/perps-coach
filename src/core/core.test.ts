@@ -5,6 +5,7 @@ import { buildTrades, closedTrades, type Trade } from "./trades";
 import { breakdowns, insights, leverageBucket, summarize } from "./stats";
 import { estimateRisk, wilson } from "./risk";
 import { coinTrackerCsv, koinlyCsv } from "./csv";
+import { tradesFromApi, toOpenPosition, type ApiTrade } from "./jupApi";
 
 const WALLET = "48kRcThPvvLe4vxy1zh9PX7T4AF3vbufekL5iyZTyAVU";
 const fixture = (f: string) => JSON.parse(readFileSync(new URL(`./__fixtures__/${f}`, import.meta.url), "utf8"));
@@ -148,5 +149,48 @@ describe("stats, risk and export", () => {
     expect(k[1]).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC,/);
     const c = coinTrackerCsv(closed).trim().split("\n");
     expect(c[1]).toMatch(/^\d\d\/\d\d\/\d{4} \d\d:\d\d:\d\d,/);
+  });
+});
+
+describe("jupiter perps API", () => {
+  const rows: ApiTrade[] = fixture("api-trades-Dwuj6t.json");
+  const trades = tradesFromApi(rows);
+  const closed = closedTrades(trades);
+
+  it("rebuilds every trade, liquidations included", () => {
+    const liqRows = rows.filter((r) => r.orderType === "Liquidation").length;
+    expect(liqRows).toBeGreaterThan(0);
+    expect(closed.filter((t) => t.status === "liquidated")).toHaveLength(liqRows);
+    expect(trades.every((t) => !t.partial)).toBe(true);
+  });
+
+  it("first trade: two fills then liquidation", () => {
+    const first = [...trades].sort((a, b) => a.openTime - b.openTime)[0];
+    expect(first.status).toBe("liquidated");
+    expect(first.signatures).toHaveLength(3);
+    expect(first.maxSizeUsd).toBeCloseTo(6194.58, 2);
+    expect(first.leverage).toBeCloseTo(1538.23 / 16.64, 2);
+    expect(first.liquidationFees).toBeCloseTo(11.99, 2);
+    // Whole collateral lost: 16.64 + 51.58.
+    expect(first.netPnl).toBeCloseTo(-68.22, 1);
+  });
+
+  it("net PnL equals the real collateral cash flow of each closed trade", () => {
+    const bySig = new Map(rows.map((r) => [r.txHash, r]));
+    for (const t of closed) {
+      const flow = t.signatures.reduce((a, s) => a + Number(bySig.get(s)!.collateralUsdDelta), 0);
+      // Liquidations return nothing; the API rounds each field to the cent.
+      expect(Math.abs(t.netPnl - flow)).toBeLessThan(0.02 * t.signatures.length + 0.01);
+    }
+  });
+
+  it("open position: distance to liquidation from mark price", () => {
+    const p = toOpenPosition({
+      positionPubkey: "x", marketMint: "So11111111111111111111111111111111111111112", side: "long", size: "7407.85",
+      collateral: "493.91", leverage: "14.99", entryPrice: "62.84", markPrice: "60.81", liquidationPrice: "58.82",
+      pnlAfterFeesUsd: "-248.23", totalFeesUsd: "9.24", createdTime: 1,
+    });
+    expect(p.asset).toBe("SOL");
+    expect(p.distanceToLiquidation).toBeCloseTo((60.81 - 58.82) / 60.81, 6);
   });
 });
