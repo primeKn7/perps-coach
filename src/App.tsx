@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Progress } from "./core/fetchHistory";
 import { isValidAddress, TRADABLE } from "./core/jupiter";
 import { analysableTrades, closedTrades, type Trade } from "./core/trades";
@@ -554,10 +554,7 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
 
       <section className="annex reveal">
         <h2 className="annex-title">Where you win, where you lose</h2>
-        <p className="muted small">
-          Average net PnL per trade. Groups with fewer than {MIN_SAMPLE} trades are greyed out: too little data to
-          conclude.
-        </p>
+        <p className="section-lead">Average net PnL per trade. Faded rows have too few trades to conclude.</p>
         <div className="breakdowns">
           <Breakdown title="Leverage" rows={b.leverage} />
           <Breakdown title="Asset" rows={b.asset} />
@@ -568,7 +565,7 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
         </div>
       </section>
 
-      <TradeTable trades={closed} />
+      <TradeTable trades={closed} revengeIds={tilt.revengeIds} />
 
       <section className="annex export-section reveal">
         <h2 className="annex-title">Export for your taxes</h2>
@@ -700,11 +697,11 @@ function InsightCard({ insight }: { insight: Insight }) {
   return (
     <div className={`insight ${insight.level}`}>
       <span className="insight-icon">
-        <Icon />
+        <Icon size={18} />
       </span>
       <div>
-        <b>{insight.title}</b>
-        <p>{insight.detail}</p>
+        <p className="insight-title">{insight.title}</p>
+        <p className="insight-detail">{insight.detail}</p>
       </div>
     </div>
   );
@@ -804,7 +801,8 @@ function MoneyStory({ trades, tilt }: { trades: Trade[]; tilt: TiltReport }) {
           />
         </svg>
         {band && (
-          <span className="episode-label" style={{ left: `${Math.min((band.x0 / W) * 100, 70)}%` }}>
+          <span className="episode-label"
+            style={band.x0 / W < 0.55 ? { left: `${(band.x0 / W) * 100}%` } : { right: `${100 - (band.x1 / W) * 100}%` }}>
             Worst tilt: {band.label}
           </span>
         )}
@@ -832,30 +830,49 @@ function MoneyStory({ trades, tilt }: { trades: Trade[]; tilt: TiltReport }) {
 
 function Breakdown({ title, rows }: { title: string; rows: GroupRow[] }) {
   const maxAbs = Math.max(...rows.map((r) => Math.abs(r.avgNet)), 1e-9);
+  const solid = rows.filter((r) => r.n >= MIN_SAMPLE);
+  const best = solid.length >= 2 ? solid.reduce((a, b) => (b.avgNet > a.avgNet ? b : a)) : null;
+  const worst = solid.length >= 2 ? solid.reduce((a, b) => (b.avgNet < a.avgNet ? b : a)) : null;
   return (
     <div className="breakdown">
       <h4>{title}</h4>
-      <table>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} className={r.n < MIN_SAMPLE ? "thin" : ""}>
-              <td className="bk">{r.key}</td>
-              <td className="bar-cell">
-                <div className="split">
-                  <div className="neg">{r.avgNet < 0 && <div style={{ width: `${(-r.avgNet / maxAbs) * 100}%` }} />}</div>
-                  <div className="pos">{r.avgNet > 0 && <div style={{ width: `${(r.avgNet / maxAbs) * 100}%` }} />}</div>
-                </div>
-              </td>
-              <td className={`num ${r.avgNet >= 0 ? "good" : "bad"}`}>{fmtUsd(r.avgNet, true)}</td>
-              <td className="num muted" title="trades · winners · liquidated">
-                {r.n} · {fmtPct(r.winRate)}
-                {r.liquidations > 0 && <span className="bad"> · {r.liquidations} liq.</span>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {best && worst && best.key !== worst.key && (
+        <p className="breakdown-take">
+          {best.avgNet > 0 ? "Best" : "Least bad"} <b className={best.avgNet > 0 ? "good" : "bad"}>{best.key}</b> · worst{" "}
+          <b className="bad">{worst.key}</b>
+        </p>
+      )}
+      <ul className="bk-rows">
+        {rows.map((r) => (
+          <li key={r.key} className={r.n < MIN_SAMPLE ? "thin" : ""}
+            title={`${r.n} trades · ${fmtPct(r.winRate)} winners · ${r.liquidations} liquidated`}>
+            <span className="bk">
+              {r.key}
+              {r === best && best !== worst && best.avgNet > 0 && <span className="tag good">best</span>}
+              {r === worst && best !== worst && <span className="tag bad">worst</span>}
+            </span>
+            <span className="split" aria-hidden="true">
+              <span className="neg">{r.avgNet < 0 && <i style={{ width: `${(-r.avgNet / maxAbs) * 100}%` }} />}</span>
+              <span className="pos">{r.avgNet > 0 && <i style={{ width: `${(r.avgNet / maxAbs) * 100}%` }} />}</span>
+            </span>
+            <span className={`num ${r.avgNet >= 0 ? "good" : "bad"}`}>{fmtUsd(r.avgNet, true)}</span>
+            <span className="num bk-n">{r.n < MIN_SAMPLE ? "few trades" : `${r.n} trades`}</span>
+          </li>
+        ))}
+      </ul>
     </div>
+  );
+}
+
+/** Method notes stay one click away instead of filling the page with grey text. */
+function HowComputed({ children }: { children: ReactNode }) {
+  return (
+    <details className="how-computed">
+      <summary>
+        <IconInfo size={14} /> How is this computed?
+      </summary>
+      <div>{children}</div>
+    </details>
   );
 }
 
@@ -877,10 +894,6 @@ function TiltCard({ tilt }: { tilt: TiltReport }) {
   return (
     <div className="panel tilt">
       <h3>Revenge trading</h3>
-      <p className="muted small">
-        Trades opened less than {tilt.windowMin} min after a losing trade closed, compared with all your other
-        trades.
-      </p>
       {worse ? (
         <p className="tilt-headline">
           After a loss, you trade again within <b>{fmtDuration(tilt.medianDelaySec)}</b> (median). These{" "}
@@ -907,10 +920,12 @@ function TiltCard({ tilt }: { tilt: TiltReport }) {
           And you size up: {tilt.leverageRatio.toFixed(1)}× the leverage of the losing trade (median).
         </p>
       )}
-      <p className="muted small">
-        Statistical strength: <b>{tilt.strength}</b>
-        {tilt.strength !== "strong" && " — the trend is there, but amounts vary a lot from one trade to the next"}.
-      </p>
+      <HowComputed>
+        A revenge trade is any trade opened less than {tilt.windowMin} min after a losing trade closed, on any asset.
+        The cost compares them with your other trades: what they lost beyond your usual average. Statistical strength:{" "}
+        <b>{tilt.strength}</b>
+        {tilt.strength !== "strong" && " (the trend is there, but amounts vary a lot from one trade to the next)"}.
+      </HowComputed>
     </div>
   );
 }
@@ -931,10 +946,7 @@ function RulesCard({ rules, total }: { rules: RuleResult[]; total: number }) {
   return (
     <div className="panel rules">
       <h3>Your golden rules</h3>
-      <p className="muted small">
-        The rules that would have made you the most money, computed on your {total} trades. Each one is also checked
-        on your most recent 30% of trades, to keep only the ones that still hold.
-      </p>
+      <p className="panel-lead">What each rule would have saved you, on your own {total} trades.</p>
       {rules.length === 0 ? (
         <p className="muted">No simple rule would have clearly improved your result. Good sign.</p>
       ) : (
@@ -943,17 +955,18 @@ function RulesCard({ rules, total }: { rules: RuleResult[]; total: number }) {
             <li key={r.label}>
               <b>{r.label}</b>
               <span className="good">+{fmtUsd(r.saved)}</span>
-              <span className="muted small">
-                {r.broken} trades affected · +{fmtUsd(r.recentSaved)} of it on your recent trades
+              <span className="rule-meta">
+                {r.broken} trades · still +{fmtUsd(r.recentSaved)} on recent ones
               </span>
             </li>
           ))}
         </ol>
       )}
-      <p className="muted small">
-        Estimate: we remove the trades that break the rule, assuming they did not influence the others. The simulator
-        below warns you when your next trade breaks one.
-      </p>
+      <HowComputed>
+        We replay your history without the trades that break the rule and add up what they lost. A rule is kept only if
+        it also saves money on your most recent 30% of trades, so it is not just fitting the past. This assumes the
+        skipped trades did not change the others: treat it as an estimate.
+      </HowComputed>
     </div>
   );
 }
@@ -1062,14 +1075,21 @@ function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: Rule
     <section className="card simulator">
       <h3>Before your next trade</h3>
       {broken.length > 0 && (
-        <div className="rule-alert">
-          {broken.map((r) => (
-            <p key={r.label}>
-              <IconAlert className="rule-alert-icon" />
-              <b>This trade breaks your rule “{r.label}”.</b> On your history, following it would have saved you{" "}
-              <b>{fmtUsd(r.saved)}</b> ({r.broken} trades).
+        <div className="rule-alert" role="alert">
+          <IconAlert className="rule-alert-icon" size={20} />
+          <div>
+            <p className="rule-alert-title">
+              {broken.length === 1 ? "This trade breaks one of your rules" : `This trade breaks ${broken.length} of your rules`}
             </p>
-          ))}
+            {broken.map((r) => (
+              <p key={r.label} className="rule-alert-line">
+                <span className="rule-chip">{r.label}</span>
+                <span>
+                  Following it saved <b className="good">{fmtUsd(r.saved)}</b> on your history
+                </span>
+              </p>
+            ))}
+          </div>
         </div>
       )}
       <div className="sim-grid">
@@ -1143,11 +1163,15 @@ function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: Rule
                   <b>{fmtDuration(r.medianDurationSec)}</b> median duration
                 </span>
               </div>
-              <p className="muted small">
-                Reliability: <b>{r.confidence}</b> ({liq.n} trades). The estimate is pulled towards your overall
-                liquidation rate so small samples don't overreact. At {lev}×, a move of about{" "}
-                {fmtPct(r.adverseMoveToLiquidation)} against you wipes out your collateral (before fees).
+              <p className="sim-note">
+                At {lev}×, a move of about <b>{fmtPct(r.adverseMoveToLiquidation)}</b> against you wipes out your
+                collateral. Reliability: <b>{r.confidence}</b>.
               </p>
+              <HowComputed>
+                We take your closed trades at a similar leverage ({r.filters.join(", ")}) and count how many ended in a
+                liquidation. With few trades, the estimate is pulled towards your overall liquidation rate so it does
+                not overreact. The move to liquidation ignores fees, so the real one is a bit smaller.
+              </HowComputed>
             </div>
           )}
         </div>
@@ -1192,12 +1216,46 @@ function median(xs: number[]): number {
 
 // ---------------------------------------------------------------- trades
 
-function TradeTable({ trades }: { trades: Trade[] }) {
+type TradeFilter = "all" | "losses" | "wins" | "liquidated" | "revenge";
+
+function TradeTable({ trades, revengeIds }: { trades: Trade[]; revengeIds: Set<string> }) {
   const [all, setAll] = useState(false);
-  const rows = all ? trades : trades.slice(0, 25);
+  const [filter, setFilter] = useState<TradeFilter>("all");
+  const shown = trades.filter((t) =>
+    filter === "all"
+      ? true
+      : filter === "wins"
+        ? t.netPnl > 0
+        : filter === "losses"
+          ? t.netPnl <= 0
+          : filter === "liquidated"
+            ? t.status === "liquidated"
+            : revengeIds.has(t.id),
+  );
+  const rows = all ? shown : shown.slice(0, 25);
+  const count = (f: TradeFilter) =>
+    f === "all" ? trades.length : f === "wins" ? trades.filter((t) => t.netPnl > 0).length
+      : f === "losses" ? trades.filter((t) => t.netPnl <= 0).length
+        : f === "liquidated" ? trades.filter((t) => t.status === "liquidated").length
+          : trades.filter((t) => revengeIds.has(t.id)).length;
+  const filters: { value: TradeFilter; label: string }[] = [
+    { value: "all", label: "All" },
+    { value: "losses", label: "Losses" },
+    { value: "wins", label: "Wins" },
+    { value: "liquidated", label: "Liquidated" },
+    { value: "revenge", label: "After a loss" },
+  ];
   return (
-    <section className="card">
-      <h3>History ({trades.length} trades)</h3>
+    <section className="annex reveal">
+      <h2 className="annex-title">Every trade</h2>
+      <div className="chips" role="group" aria-label="Filter trades">
+        {filters.map((f) => (
+          <button key={f.value} type="button" className={`chip ${filter === f.value ? "on" : ""}`}
+            aria-pressed={filter === f.value} onClick={() => setFilter(f.value)}>
+            {f.label} <span>{count(f.value)}</span>
+          </button>
+        ))}
+      </div>
       <div className="table-wrap">
         <table className="trades">
           <thead>
@@ -1212,7 +1270,9 @@ function TradeTable({ trades }: { trades: Trade[] }) {
               <th className="num">Gross PnL</th>
               <th className="num">Fees</th>
               <th className="num">Net PnL</th>
-              <th></th>
+              <th>
+                <span className="sr-only">Tags and transaction</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -1233,6 +1293,7 @@ function TradeTable({ trades }: { trades: Trade[] }) {
                 </td>
                 <td className={`num ${t.netPnl >= 0 ? "good" : "bad"}`}>{fmtUsd(t.netPnl, true)}</td>
                 <td>
+                  {revengeIds.has(t.id) && <span className="pill brand">after a loss</span>}
                   {t.status === "liquidated" && <span className="pill bad">liquidated</span>}
                   <a className="tx" href={`https://solscan.io/tx/${t.signatures[t.signatures.length - 1]}`} target="_blank" rel="noreferrer" title="View transaction">
                     <IconExternal size={14} />
@@ -1243,9 +1304,10 @@ function TradeTable({ trades }: { trades: Trade[] }) {
           </tbody>
         </table>
       </div>
-      {trades.length > 25 && (
-        <button className="link" onClick={() => setAll(!all)}>
-          {all ? "Show less" : `Show all ${trades.length} trades`}
+      {shown.length === 0 && <p className="section-lead">No trade in this filter.</p>}
+      {shown.length > 25 && (
+        <button className="ghost show-more" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${shown.length} trades`}
         </button>
       )}
     </section>
