@@ -105,3 +105,38 @@ export function tiltReport(trades: Trade[], windowMin = TILT_WINDOW_MIN): TiltRe
     strength: enough && Math.abs(t) >= 2 ? "strong" : enough && Math.abs(t) >= 1.5 ? "likely" : "weak",
   };
 }
+
+export interface TiltEpisode {
+  /** Revenge trades of the episode, in opening order. */
+  trades: Trade[];
+  start: number;
+  end: number;
+  net: number;
+}
+
+/**
+ * Revenge trades that follow each other closely (next one opened within `gapMin` of the previous one) form an
+ * episode: one tilted session. Sorted from the most expensive.
+ */
+export function tiltEpisodes(trades: Trade[], revengeIds: Set<string>, gapMin = 120): TiltEpisode[] {
+  const rev = trades.filter((t) => revengeIds.has(t.id)).sort((a, b) => a.openTime - b.openTime);
+  const out: TiltEpisode[] = [];
+  let cur: Trade[] = [];
+  const flush = () => {
+    if (!cur.length) return;
+    out.push({
+      trades: cur,
+      start: cur[0].openTime,
+      end: Math.max(...cur.map((t) => t.closeTime ?? t.openTime)),
+      net: cur.reduce((a, t) => a + t.netPnl, 0),
+    });
+    cur = [];
+  };
+  for (const t of rev) {
+    const prev = cur[cur.length - 1];
+    if (prev && t.openTime - prev.openTime > gapMin * 60) flush();
+    cur.push(t);
+  }
+  flush();
+  return out.sort((a, b) => a.net - b.net);
+}

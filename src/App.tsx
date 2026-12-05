@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Progress } from "./core/fetchHistory";
 import { isValidAddress, TRADABLE } from "./core/jupiter";
 import { analysableTrades, closedTrades, type Trade } from "./core/trades";
-import { tiltReport, type TiltReport } from "./core/tilt";
+import { tiltEpisodes, tiltReport, type TiltReport } from "./core/tilt";
 import { bestRules, violations, type RuleResult } from "./core/rules";
 import { verdict, type Verdict } from "./core/verdict";
-import { IconAlert, IconCheck, IconDown, IconExternal, IconInfo, IconLink } from "./icons";
+import { IconAlert, IconCheck, IconDown, IconExternal, IconInfo, IconLink, IconLock } from "./icons";
+import { HOME_SHOWCASE } from "./core/showcase";
 import type { OpenPosition } from "./core/jupApi";
 import {
   breakdowns,
@@ -46,6 +47,10 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPop);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [view.kind]);
 
   function goHome() {
     abort.current?.abort();
@@ -113,14 +118,21 @@ export default function App() {
             onClose={() => setShowSettings(false)}
           />
         )}
-        <p>
-          Read-only analytics: no wallet connection, no signature. Estimates come from your own history and are not
-          financial advice. Data:{" "}
-          {settings.source === "rpc" ? "on-chain events of the Jupiter Perps program" : "public Jupiter Perps API"}.
-          Every trade links to its transaction on Solscan.{" "}
-          <button className="link" onClick={() => setShowSettings(!showSettings)}>
-            {settings.source === "rpc" ? "On-chain mode on · change" : "Verify on-chain"}
-          </button>
+        <div className="footer-row">
+          <span className="footer-brand">
+            <Logo /> Perps Coach
+          </span>
+          <nav className="footer-links" aria-label="Data and verification">
+            <span>
+              Data: {settings.source === "rpc" ? "on-chain Jupiter Perps program events" : "public Jupiter Perps API"}
+            </span>
+            <button className="link" onClick={() => setShowSettings(!showSettings)} aria-expanded={showSettings}>
+              {settings.source === "rpc" ? "On-chain mode on · change" : "Verify on-chain"}
+            </button>
+          </nav>
+        </div>
+        <p className="footer-note">
+          Read-only: no wallet connection, no signature. Estimates come from your own trade history. Not financial advice.
         </p>
       </footer>
     </div>
@@ -129,16 +141,17 @@ export default function App() {
 
 /** Perps Coach mark: a drawdown caught and turned back up, the coach's job in one stroke. */
 function Logo() {
+  const id = useId();
   return (
     <svg className="logo" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
       <defs>
-        <linearGradient id="pc-g" x1="0" y1="1" x2="1" y2="0">
+        <linearGradient id={id} x1="0" y1="1" x2="1" y2="0">
           <stop offset="0" stopColor="#9945FF" />
           <stop offset="1" stopColor="#14F195" />
         </linearGradient>
       </defs>
       <rect width="32" height="32" rx="8" fill="#16131f" />
-      <path d="M6 9 L13 20 L17 16 L26 7" fill="none" stroke="url(#pc-g)" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M6 9 L13 20 L17 16 L26 7" fill="none" stroke={`url(#${id})`} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
       <circle cx="26" cy="7" r="2.6" fill="#14F195" />
     </svg>
   );
@@ -211,80 +224,189 @@ function DataSettings(props: { settings: Settings; onSettings: (s: Settings) => 
   );
 }
 
+// ---------------------------------------------------------------- motion
+
+const reducedMotion = () =>
+  typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/** Animates a number from its previous value to `target` (ease-out). Instant when the user prefers reduced motion. */
+function useCountUp(target: number, duration = 900): number {
+  const [value, setValue] = useState(() => (reducedMotion() ? target : 0));
+  const from = useRef(value);
+  useEffect(() => {
+    if (reducedMotion()) {
+      setValue(target);
+      return;
+    }
+    const start = performance.now();
+    const v0 = from.current;
+    let raf = 0;
+    const tick = (now: number) => {
+      const k = Math.min(1, (now - start) / duration);
+      const v = v0 + (target - v0) * (1 - (1 - k) ** 3);
+      from.current = v;
+      setValue(v);
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, duration]);
+  return value;
+}
+
+function CountUsd({ value, signed = false }: { value: number; signed?: boolean }) {
+  const v = useCountUp(value);
+  return <>{fmtUsd(Math.round(v * 100) / 100, signed)}</>;
+}
+
+/** Fades sections in as they scroll into view. Content is always visible without JS or IntersectionObserver. */
+function useReveal(dep: unknown) {
+  useEffect(() => {
+    const els = [...document.querySelectorAll<HTMLElement>(".reveal")];
+    if (reducedMotion() || typeof IntersectionObserver === "undefined") {
+      els.forEach((e) => e.classList.add("in"));
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => entries.forEach((en) => en.isIntersecting && (en.target.classList.add("in"), io.unobserve(en.target))),
+      { rootMargin: "0px 0px -8% 0px" },
+    );
+    els.forEach((e) => io.observe(e));
+    return () => io.disconnect();
+  }, [dep]);
+}
+
 // ---------------------------------------------------------------- home
 
 function Home(props: { error?: string; onAnalyze: (wallet: string) => void }) {
   const [wallet, setWallet] = useState("");
-  const valid = isValidAddress(wallet);
+  const [tried, setTried] = useState(false);
+  const clean = wallet.trim();
+  const valid = isValidAddress(clean);
+  // Say it is wrong only once the visitor tried, or once the text is long enough to be a finished address.
+  const showError = !!clean && !valid && (tried || clean.length >= 32);
   return (
     <main className="home">
-      <h1>
-        Your Jupiter Perps history,
-        <br />
-        <em>without the lies.</em>
-      </h1>
-      <p className="lead">
-        Paste your wallet address. Perps Coach rebuilds every position you opened, closed or got liquidated on, computes
-        your real PnL after every fee, detects when you trade <b>right after a loss</b>, and gives you personal rules,
-        priced in dollars on your own history.
-      </p>
-      <form
-        className="search"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (valid) props.onAnalyze(wallet.trim());
-        }}
-      >
-        <input
-          value={wallet}
-          onChange={(e) => setWallet(e.target.value)}
-          placeholder="Solana wallet address"
-          spellCheck={false}
-          autoFocus
-        />
-        <button className="primary" disabled={!valid}>
-          Analyze
-        </button>
-      </form>
-      {wallet && !valid && <p className="hint bad">Adresse Solana invalide.</p>}
-      {props.error && <p className="hint bad">{props.error}</p>}
-      <div className="how">
-        <div>
-          <b>Your real result</b>
-          <span>Open and close fees, hourly borrow fees, liquidations: everything is deducted, and every trade can be checked on Solscan.</span>
-        </div>
-        <div>
-          <b>Your tilt, priced</b>
-          <span>Trades opened right after a loss, compared with the others: what revenge trading cost you.</span>
-        </div>
-        <div>
-          <b>Your golden rules</b>
-          <span>“Never above 20×”: what each rule would have made you, checked on your recent trades.</span>
-        </div>
-        <div>
-          <b>Before you click</b>
-          <span>Your liquidation risk from your similar trades, and a warning when a trade breaks your rules.</span>
-        </div>
+      <div className="home-pitch">
+        <h1>
+          Most perp traders don’t lose to the market.
+          <span className="h1-second">They lose to the trade right after a loss.</span>
+        </h1>
+        <p className="lead">
+          Paste a Solana wallet. Perps Coach rebuilds every Jupiter Perps trade, prices your habits in dollars, and tells
+          you the one to fix first.
+        </p>
+        <form
+          className="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setTried(true);
+            if (valid) props.onAnalyze(clean);
+          }}
+          noValidate
+        >
+          <div className={`field ${valid ? "ok" : ""}`}>
+            <input
+              value={wallet}
+              onChange={(e) => setWallet(e.target.value)}
+              placeholder="Paste a Solana wallet address"
+              aria-label="Solana wallet address"
+              aria-invalid={showError}
+              aria-describedby="wallet-help"
+              spellCheck={false}
+              autoComplete="off"
+              autoFocus
+            />
+            {valid && <IconCheck className="field-ok" size={18} />}
+          </div>
+          <button className="primary">Get my verdict</button>
+        </form>
+        <p id="wallet-help" className={`hint ${showError || props.error ? "bad" : ""}`} role="status" aria-live="polite">
+          {props.error
+            ? props.error
+            : showError
+              ? "This doesn’t look like a Solana address. It should be 32 to 44 letters and numbers."
+              : tried && !clean
+                ? "Paste a wallet address first."
+                : "Any wallet that traded on Jupiter Perps. Results in a few seconds."}
+        </p>
+        <ul className="promises">
+          <li>
+            <IconLock size={15} /> Read-only: no wallet connection, no signature
+          </li>
+          <li>
+            <IconCheck size={15} /> Every trade links to its transaction on Solscan
+          </li>
+        </ul>
       </div>
+      <ShowcaseCard />
     </main>
   );
 }
 
+/** A real report excerpt (see core/showcase.ts): what the product says, before the visitor pastes anything. */
+function ShowcaseCard() {
+  const x = HOME_SHOWCASE;
+  const W = 320;
+  const H = 72;
+  const min = Math.min(0, ...x.equity);
+  const max = Math.max(0, ...x.equity);
+  const y = (v: number) => H - 4 - ((v - min) / (max - min || 1)) * (H - 8);
+  const pts = x.equity.map((v, i) => `${((i / (x.equity.length - 1)) * W).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  return (
+    <aside className="showcase" aria-label="Excerpt from a real report">
+      <p className="showcase-source">From a real report · {x.trades} Jupiter Perps trades</p>
+      <p className="showcase-verdict">
+        Down <span className="bad">{fmtUsd(Math.abs(x.net))}</span> after fees. Revenge trading cost{" "}
+        <span className="bad">{fmtUsd(x.revengeCost)}</span>.
+      </p>
+      <svg className="showcase-curve" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
+        aria-label="Cumulative net PnL of this wallet">
+        <line x1="0" x2={W} y1={y(0)} y2={y(0)} className="zero" />
+        <polyline points={pts} />
+      </svg>
+      <div className="showcase-compare">
+        <div>
+          <span>Opened within 15 min of a loss</span>
+          <b className="bad">{fmtUsd(x.revengeAvg, true)}</b>
+          <small>per trade · {x.revengeTrades} trades</small>
+        </div>
+        <div>
+          <span>All other trades</span>
+          <b className="good">{fmtUsd(x.othersAvg, true)}</b>
+          <small>per trade · {x.trades - x.revengeTrades} trades</small>
+        </div>
+      </div>
+      <p className="showcase-fix">
+        <span>Start here</span>
+        {x.fixLabel}
+        <b className="good">+{fmtUsd(x.fixSaved)}</b>
+      </p>
+    </aside>
+  );
+}
+
 function Loading({ progress, publicRpc, onCancel }: { progress: Progress | null; publicRpc: boolean; onCancel: () => void }) {
-  const pct = progress && progress.total ? progress.done / progress.total : 0;
+  const pct = progress && progress.total ? progress.done / progress.total : null;
   const label =
     !progress
-      ? "Reading your Jupiter Perps history…"
+      ? "Fetching your trades from Jupiter Perps"
       : progress.phase === "signatures"
-        ? `Finding your positions (${progress.done}/${progress.total} accounts)…`
-        : `Reading transactions: ${progress.done} / ${progress.total}`;
+        ? `Finding your positions · ${progress.done} of ${progress.total} accounts`
+        : `Reading transactions · ${progress.done.toLocaleString("en-US")} of ${progress.total.toLocaleString("en-US")}`;
   return (
-    <main className="loading">
-      <div className="spinner" />
-      <p>{label}</p>
-      <div className="bar">
-        <div style={{ width: `${Math.round(pct * 100)}%` }} />
+    <main className="loading" aria-busy="true">
+      <svg className="loading-mark" width="64" height="64" viewBox="0 0 32 32" aria-hidden="true">
+        <path className="track" d="M3 12 L9 20 L13 15 L18 19 L23 10 L29 6" />
+        <path className="draw" d="M3 12 L9 20 L13 15 L18 19 L23 10 L29 6" />
+      </svg>
+      <p className="loading-label" role="status" aria-live="polite">
+        {label}
+      </p>
+      <div className={`bar ${pct == null ? "indeterminate" : ""}`}>
+        <div style={pct == null ? undefined : { width: `${Math.round(pct * 100)}%` }} />
       </div>
+      <p className="hint">Then we rebuild every position and price your habits. Nothing is signed, nothing leaves your browser.</p>
       {publicRpc && progress?.phase === "transactions" && progress.total > 200 && (
         <p className="hint">
           Public RPC: about {Math.ceil((progress.total - progress.done) / 60)} min left. Add your own RPC (“Verify on-chain”
@@ -336,6 +458,7 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
   }
 
   const v = useMemo(() => verdict(s, tilt, rules), [s, tilt, rules]);
+  useReveal(data);
 
   return (
     <main className="report">
@@ -362,7 +485,9 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
 
       <VerdictHero v={v} />
 
-      <section className="leak">
+      <MoneyStory trades={usable} tilt={tilt} />
+
+      <section className="leak reveal">
         <TiltCard tilt={tilt} />
         <RulesCard rules={rules} total={usable.length} />
       </section>
@@ -371,7 +496,7 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
 
       {data.positions.length > 0 && <OpenPositions positions={data.positions} trades={usable} />}
 
-      <section className="annex">
+      <section className="annex reveal">
         <h2 className="annex-title">The numbers</h2>
         <div className="kpis">
           <Kpi label="Net PnL (after fees)" value={fmtUsd(s.netPnl, true)} tone={s.netPnl >= 0 ? "good" : "bad"}
@@ -383,23 +508,17 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
             sub={s.liquidations ? `cost ${fmtUsd(s.liquidationLoss, true)}` : "none"} />
           <Kpi label="Average leverage" value={`${s.avgLeverage.toFixed(1)}×`} sub={`volume ${fmtUsd(s.volumeUsd)}`} />
         </div>
-        <div className="grid2">
-          <div className="panel">
-            <h3>Your habits</h3>
-            <div className="insights">
-              {tips.map((t, i) => (
-                <InsightCard key={i} insight={t} />
-              ))}
-            </div>
-          </div>
-          <div className="panel">
-            <h3>Cumulative net PnL</h3>
-            <Equity trades={closed} />
+        <div className="panel">
+          <h3>Your habits</h3>
+          <div className="insights insights-grid">
+            {tips.map((t, i) => (
+              <InsightCard key={i} insight={t} />
+            ))}
           </div>
         </div>
       </section>
 
-      <section className="annex">
+      <section className="annex reveal">
         <h2 className="annex-title">Where you win, where you lose</h2>
         <p className="muted small">
           Average net PnL per trade. Groups with fewer than {MIN_SAMPLE} trades are greyed out: too little data to
@@ -417,7 +536,7 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
 
       <TradeTable trades={closed} />
 
-      <section className="annex exports">
+      <section className="annex export-section reveal">
         <h2 className="annex-title">Export for your taxes</h2>
         <p className="muted small">
           Every closed trade as a realized gain or loss, ready to import. This is a clean record, not tax advice.
@@ -441,22 +560,35 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
 // ---------------------------------------------------------------- verdict
 
 function VerdictHero({ v }: { v: Verdict }) {
+  const h1 = useRef<HTMLHeadingElement>(null);
+  // Keyboard and screen-reader users land on the verdict when the report opens.
+  useEffect(() => {
+    h1.current?.focus({ preventScroll: true });
+  }, []);
   const up = v.net >= 0;
   const result = (
     <>
-      You are <span className={up ? "good" : "bad"}>{up ? "up" : "down"} {fmtUsd(Math.abs(v.net))}</span> after fees.
+      You are{" "}
+      <span className={up ? "good" : "bad"}>
+        {up ? "up" : "down"} <CountUsd value={Math.abs(v.net)} />
+      </span>{" "}
+      after fees.
     </>
   );
   const l = v.leak;
   return (
     <section className="verdict-hero">
       <p className="kicker">Your coach’s verdict · {v.trades} trades</p>
-      <h1>
+      <h1 tabIndex={-1} ref={h1}>
         {result}
         {l.kind === "revenge" && (
           <>
             {" "}
-            Revenge trading cost you <span className="bad">{fmtUsd(l.amount)}</span>.
+            Revenge trading cost you{" "}
+            <span className="bad">
+              <CountUsd value={l.amount} />
+            </span>
+            .
           </>
         )}
         {l.kind === "rule" && (
@@ -509,7 +641,7 @@ function ShareButton() {
       }}
     >
       {copied ? <IconCheck /> : <IconLink />}
-      {copied ? "Link copied" : "Copy report link"}
+      <span aria-live="polite">{copied ? "Link copied" : "Copy report link"}</span>
     </button>
   );
 }
@@ -544,41 +676,88 @@ function InsightCard({ insight }: { insight: Insight }) {
   );
 }
 
-function Equity({ trades }: { trades: Trade[] }) {
-  const pts = [...trades].sort((a, b) => (a.closeTime ?? 0) - (b.closeTime ?? 0));
+/**
+ * Cumulative net PnL with the story drawn on it: revenge trades marked under the curve, liquidations as dots, and the
+ * most expensive tilt episode shaded and labelled.
+ */
+function MoneyStory({ trades, tilt }: { trades: Trade[]; tilt: TiltReport }) {
+  const pts = useMemo(() => [...trades].sort((a, b) => (a.closeTime ?? 0) - (b.closeTime ?? 0)), [trades]);
+  const worst = useMemo(() => tiltEpisodes(trades, tilt.revengeIds)[0], [trades, tilt]);
+  if (pts.length < 2) return null;
   let acc = 0;
   const ys = [0, ...pts.map((t) => (acc += t.netPnl))];
-  const W = 600;
-  const H = 220;
+  const W = 1000;
+  const H = 260;
+  const TICKS = 18; // band under the curve for revenge ticks
   const min = Math.min(0, ...ys);
   const max = Math.max(0, ...ys);
   const span = max - min || 1;
-  const x = (i: number) => (i / Math.max(ys.length - 1, 1)) * W;
-  const y = (v: number) => H - ((v - min) / span) * (H - 20) - 10;
+  const x = (i: number) => (i / (ys.length - 1)) * W;
+  const y = (v: number) => H - TICKS - 12 - ((v - min) / span) * (H - TICKS - 34);
   const line = ys.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const index = new Map(pts.map((t, i) => [t.id, i + 1]));
   const liqs = pts.map((t, i) => ({ t, i: i + 1 })).filter((p) => p.t.status === "liquidated");
+  const revenge = pts.map((t, i) => ({ t, i: i + 1 })).filter((p) => tilt.revengeIds.has(p.t.id));
   const last = ys[ys.length - 1];
+
+  let band: { x0: number; x1: number; label: string } | null = null;
+  if (worst && worst.net < 0 && worst.trades.length >= 2) {
+    const idx = worst.trades.map((t) => index.get(t.id) ?? 0);
+    const x0 = x(Math.min(...idx) - 1);
+    const x1 = x(Math.max(...idx));
+    const day = new Date(worst.start * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    band = { x0, x1: Math.max(x1, x0 + 6), label: `${day}: ${worst.trades.length} revenge trades, ${fmtUsd(worst.net, true)}` };
+  }
+
   return (
-    <div className="equity">
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Cumulative net PnL">
-        <line x1="0" x2={W} y1={y(0)} y2={y(0)} className="zero" />
-        <polygon points={`0,${y(0)} ${line} ${W},${y(0)}`} className={last >= 0 ? "area good" : "area bad"} />
-        <polyline points={line} className={last >= 0 ? "curve good" : "curve bad"} />
-        {liqs.map(({ t, i }) => (
-          <circle key={t.id} cx={x(i)} cy={y(ys[i])} r="4" className="liq-dot">
-            <title>Liquidation {t.asset} {t.leverage.toFixed(1)}×: {fmtUsd(t.netPnl, true)}</title>
-          </circle>
-        ))}
-      </svg>
-      <div className="legend">
-        <span>{fmtUsd(last, true)} over {pts.length} trades</span>
-        {liqs.length > 0 && (
-          <span>
-            <i className="dot" /> liquidation
+    <section className="story reveal">
+      <div className="story-head">
+        <h2>Where the money went</h2>
+        <p className={last >= 0 ? "good" : "bad"}>
+          {fmtUsd(last, true)} <span className="muted">over {pts.length} trades</span>
+        </p>
+      </div>
+      <div className="story-chart">
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Cumulative net PnL with revenge trades marked">
+          {band && <rect x={band.x0} y={0} width={band.x1 - band.x0} height={H - TICKS} className="episode" />}
+          <line x1="0" x2={W} y1={y(0)} y2={y(0)} className="zero" />
+          <polygon points={`0,${y(0)} ${line} ${W},${y(0)}`} className={last >= 0 ? "area good" : "area bad"} />
+          <polyline points={line} className={last >= 0 ? "curve good" : "curve bad"} />
+          {revenge.map(({ t, i }) => (
+            <line key={t.id} x1={x(i)} x2={x(i)} y1={H - TICKS + 3} y2={H - 3} className="revenge-tick">
+              <title>Revenge trade {t.asset} {t.leverage.toFixed(1)}×: {fmtUsd(t.netPnl, true)}</title>
+            </line>
+          ))}
+          {liqs.map(({ t, i }) => (
+            <circle key={t.id} cx={x(i)} cy={y(ys[i])} r="4" className="liq-dot">
+              <title>Liquidation {t.asset} {t.leverage.toFixed(1)}×: {fmtUsd(t.netPnl, true)}</title>
+            </circle>
+          ))}
+        </svg>
+        {band && (
+          <span className="episode-label" style={{ left: `${Math.min((band.x0 / W) * 100, 70)}%` }}>
+            Worst tilt: {band.label}
           </span>
         )}
       </div>
-    </div>
+      <div className="story-axis">
+        <span>{fmtDate(pts[0].closeTime)}</span>
+        <span>{fmtDate(pts[pts.length - 1].closeTime)}</span>
+      </div>
+      <div className="legend">
+        <span>
+          <i className="key key-revenge" /> trade opened within {tilt.windowMin} min of a loss
+        </span>
+        <span>
+          <i className="key key-liq" /> liquidation
+        </span>
+        {band && (
+          <span>
+            <i className="key key-episode" /> most expensive tilt session
+          </span>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -755,6 +934,43 @@ const fmtPct1 = (x: number) => `${(x * 100).toLocaleString("en-US", { maximumFra
 
 // ---------------------------------------------------------------- simulator
 
+/** Radio group drawn as a segmented control: arrow keys move the choice, like native radios. */
+function Segmented<T extends string>(props: {
+  labelledBy: string;
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string }[];
+}) {
+  const i = props.options.findIndex((o) => o.value === props.value);
+  return (
+    <div className="seg" role="radiogroup" aria-labelledby={props.labelledBy}
+      onKeyDown={(e) => {
+        const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+        if (!step) return;
+        e.preventDefault();
+        const next = props.options[(i + step + props.options.length) % props.options.length];
+        props.onChange(next.value);
+        (e.currentTarget.querySelector(`[data-v="${next.value}"]`) as HTMLElement | null)?.focus();
+      }}>
+      {props.options.map((o) => (
+        <button key={o.value} type="button" role="radio" data-v={o.value} aria-checked={o.value === props.value}
+          tabIndex={o.value === props.value ? 0 : -1} className={o.value === props.value ? "on" : ""}
+          onClick={() => props.onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function CountPct({ value }: { value: number }) {
+  const v = useCountUp(value, 450);
+  return <>{fmtPct(v)}</>;
+}
+
+const LOG_MIN = Math.log(1.1);
+const LOG_MAX = Math.log(100);
+
 function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: RuleResult[]; lastClosed?: Trade }) {
   const assets = TRADABLE.filter((a) => trades.some((t) => t.asset === a));
   const [asset, setAsset] = useState<string>(assets[0] ?? "SOL");
@@ -763,6 +979,7 @@ function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: Rule
   const r = useMemo(() => estimateRisk(trades, { leverage: lev, asset, side }), [trades, lev, asset, side]);
   const liq = r.liquidation;
   const level = liq.smoothed >= 0.25 ? "bad" : liq.smoothed >= 0.1 ? "warn" : "good";
+  const overallLiq = trades.length ? trades.filter((t) => t.status === "liquidated").length / trades.length : 0;
   // "Now" for the hour and revenge rules. On an old history the last close is old: the revenge rule simply won't fire.
   const now = Math.floor(Date.now() / 1000);
   const broken = violations(rules, {
@@ -788,39 +1005,33 @@ function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: Rule
       )}
       <div className="sim-grid">
         <div className="sim-inputs">
-          <label>
-            Asset
-            <div className="seg">
-              {TRADABLE.map((a) => (
-                <button key={a} className={a === asset ? "on" : ""} onClick={() => setAsset(a)}>
-                  {a}
-                </button>
-              ))}
-            </div>
-          </label>
-          <label>
-            Side
-            <div className="seg">
-              <button className={side === "long" ? "on" : ""} onClick={() => setSide("long")}>
-                Long
-              </button>
-              <button className={side === "short" ? "on" : ""} onClick={() => setSide("short")}>
-                Short
-              </button>
-            </div>
-          </label>
-          <label>
-            Leverage <b className="lev">{lev}×</b>
-            <input type="range" min={1.1} max={100} step={0.1} value={lev}
-              onChange={(e) => setLev(Math.round(Number(e.target.value) * 10) / 10)} />
+          <div className="field-group">
+            <span id="sim-asset">Asset</span>
+            <Segmented labelledBy="sim-asset" value={asset} onChange={setAsset}
+              options={TRADABLE.map((a) => ({ value: a, label: a }))} />
+          </div>
+          <div className="field-group">
+            <span id="sim-side">Side</span>
+            <Segmented labelledBy="sim-side" value={side} onChange={setSide}
+              options={[{ value: "long", label: "Long" }, { value: "short", label: "Short" }]} />
+          </div>
+          <div className="field-group">
+            <label htmlFor="sim-lev">
+              Leverage <b className="lev">{lev}×</b>
+            </label>
+            {/* Log scale: 2× → 5× matters as much as 20× → 50×, and the ticks sit where their value is. */}
+            <input id="sim-lev" type="range" min={LOG_MIN} max={LOG_MAX} step={0.001} value={Math.log(lev)}
+              aria-valuetext={`${lev}× leverage`}
+              onChange={(e) => setLev(Math.round(Math.exp(Number(e.target.value)) * 10) / 10)} />
             <div className="ticks">
               {[2, 5, 10, 20, 50, 100].map((v) => (
-                <button key={v} className="link" onClick={() => setLev(v)}>
+                <button key={v} type="button" className="link"
+                  style={{ left: `${((Math.log(v) - LOG_MIN) / (LOG_MAX - LOG_MIN)) * 100}%` }} onClick={() => setLev(v)}>
                   {v}×
                 </button>
               ))}
             </div>
-          </label>
+          </div>
         </div>
         <div className="sim-out">
           {r.liquidation.n === 0 ? (
@@ -838,7 +1049,10 @@ function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: Rule
           ) : (
             <div className="verdict">
               <p className="muted small">Estimated liquidation probability, from your history</p>
-              <p className={`big ${level}`}>≈ {fmtPct(liq.smoothed)}</p>
+              <p className={`big ${level}`}>
+                ≈ <CountPct value={liq.smoothed} />
+              </p>
+              <RiskGauge value={liq.smoothed} low={liq.low} high={liq.high} overall={overallLiq} />
               <p className="sentence">
                 On your <b>{liq.n}</b> similar trades ({r.filters.join(", ")}), you were liquidated{" "}
                 <b>{liq.k} time(s)</b>
@@ -870,6 +1084,34 @@ function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: Rule
         </div>
       </div>
     </section>
+  );
+}
+
+/** Liquidation risk on a 0–50 % scale: estimate, 95 % interval, and the trader's overall rate for comparison. */
+function RiskGauge({ value, low, high, overall }: { value: number; low: number; high: number; overall: number }) {
+  const MAX = 0.5;
+  const pos = (v: number) => `${(Math.min(v, MAX) / MAX) * 100}%`;
+  return (
+    <div className="gauge" aria-hidden="true">
+      <div className="gauge-track">
+        <div className="gauge-zone ok" style={{ width: pos(0.1) }} />
+        <div className="gauge-zone mid" style={{ left: pos(0.1), width: `calc(${pos(0.25)} - ${pos(0.1)})` }} />
+        <div className="gauge-zone hot" style={{ left: pos(0.25), right: 0 }} />
+        <div className="gauge-ci" style={{ left: pos(low), width: `calc(${pos(high)} - ${pos(low)})` }} />
+        <div className="gauge-overall" style={{ left: pos(overall) }} title="Your overall liquidation rate" />
+        <div className="gauge-needle" style={{ left: pos(value) }} />
+      </div>
+      <div className="gauge-scale">
+        {[0, 0.1, 0.25, 0.5].map((v) => (
+          <span key={v} style={{ left: pos(v) }}>
+            {v === 0.5 ? "50%+" : fmtPct(v)}
+          </span>
+        ))}
+      </div>
+      <p className="gauge-note">
+        <i className="key key-overall" /> your overall rate: {fmtPct(overall)} · shaded: 95% interval
+      </p>
+    </div>
   );
 }
 

@@ -4,7 +4,7 @@ import { tradesFromApi } from "./jupApi";
 import { estimateRisk } from "./risk";
 import { bestRules, evaluateRule, violations } from "./rules";
 import { welchT } from "./stats";
-import { revengeTriggers, tiltReport } from "./tilt";
+import { revengeTriggers, tiltEpisodes, tiltReport } from "./tilt";
 import { analysableTrades, type Trade } from "./trades";
 
 let seq = 0;
@@ -138,5 +138,24 @@ describe("verdict", () => {
     );
     const v = verdict(summarize(ts), tiltReport(ts), []);
     expect(v.leak.kind).toBe("fees");
+  });
+});
+
+describe("home showcase", () => {
+  it("matches the real wallet snapshot exactly", async () => {
+    const { showcaseFrom, HOME_SHOWCASE } = await import("./showcase");
+    const d = JSON.parse(readFileSync("public/demo/demo-api.json", "utf8"));
+    expect(showcaseFrom(analysableTrades(tradesFromApi(d.trades)))).toEqual(HOME_SHOWCASE);
+  });
+});
+
+describe("tilt episodes", () => {
+  it("groups close revenge trades into sessions, most expensive first", () => {
+    const a = trade({ openTime: 0, netPnl: -10 });
+    const b = trade({ openTime: 600, netPnl: -30 });
+    const c = trade({ openTime: 100_000, netPnl: -5 });
+    const eps = tiltEpisodes([a, b, c], new Set([a.id, b.id, c.id]));
+    expect(eps.map((e) => e.trades.length)).toEqual([2, 1]);
+    expect(eps[0].net).toBe(-40);
   });
 });
