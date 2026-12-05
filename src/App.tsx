@@ -4,6 +4,8 @@ import { isValidAddress, TRADABLE } from "./core/jupiter";
 import { analysableTrades, closedTrades, type Trade } from "./core/trades";
 import { tiltReport, type TiltReport } from "./core/tilt";
 import { bestRules, violations, type RuleResult } from "./core/rules";
+import { verdict, type Verdict } from "./core/verdict";
+import { IconAlert, IconCheck, IconDown, IconExternal, IconInfo, IconLink } from "./icons";
 import type { OpenPosition } from "./core/jupApi";
 import {
   breakdowns,
@@ -85,7 +87,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <button className="brand" onClick={goHome}>
-          <span className="logo">◢</span> Perps Coach
+          <Logo /> Perps Coach
         </button>
         <span className="tag">Jupiter Perps · read-only</span>
       </header>
@@ -122,6 +124,23 @@ export default function App() {
         </p>
       </footer>
     </div>
+  );
+}
+
+/** Perps Coach mark: a drawdown caught and turned back up, the coach's job in one stroke. */
+function Logo() {
+  return (
+    <svg className="logo" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+      <defs>
+        <linearGradient id="pc-g" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" stopColor="#9945FF" />
+          <stop offset="1" stopColor="#14F195" />
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="8" fill="#16131f" />
+      <path d="M6 9 L13 20 L17 16 L26 7" fill="none" stroke="url(#pc-g)" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="26" cy="7" r="2.6" fill="#14F195" />
+    </svg>
   );
 }
 
@@ -316,79 +335,72 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
     );
   }
 
+  const v = useMemo(() => verdict(s, tilt, rules), [s, tilt, rules]);
+
   return (
     <main className="report">
-      <section className="report-head">
-        <div>
-          <h2>
-            Wallet <code title={data.wallet}>{short}</code>
-          </h2>
-          <p className="muted">
-            {s.trades} closed trades from {fmtDate(s.firstTrade)} to {fmtDate(s.lastTrade)}
-            {openCount > 0 && ` · ${openCount} open position(s) not counted`}
-            {partial > 0 && ` · ${partial} trade(s) opened before the history starts`}
-          </p>
-          {data.truncated && (
-            <p className="hint warn">
-              Truncated history: only the most recent transactions were read. Raise the limit (“Verify on-chain” link at
-              the bottom of the page) to go further back.
-            </p>
-          )}
-        </div>
-        <div className="exports">
-          <button className="ghost" onClick={() => download(`koinly-${short}.csv`, koinlyCsv(closed))}>
-            Export Koinly
-          </button>
-          <button className="ghost" onClick={() => download(`cointracker-${short}.csv`, coinTrackerCsv(closed))}>
-            Export CoinTracker
-          </button>
-          <button className="ghost" onClick={() => download(`trades-${short}.csv`, rawCsv(all))}>
-            Full CSV
-          </button>
+      <section className="report-meta">
+        <p>
+          <code title={data.wallet}>{short}</code> · {s.trades} closed trades · {fmtDate(s.firstTrade)} –{" "}
+          {fmtDate(s.lastTrade)}
+          {openCount > 0 && ` · ${openCount} open`}
+          {partial > 0 && ` · ${partial} opened before the history starts`}
+        </p>
+        <div className="report-actions">
           <ShareButton />
           <button className="link" onClick={onBack}>
             New analysis
           </button>
         </div>
       </section>
+      {data.truncated && (
+        <p className="hint warn">
+          Truncated history: only the most recent transactions were read. Raise the limit (“Verify on-chain” link at the
+          bottom of the page) to go further back.
+        </p>
+      )}
 
-      <section className="kpis">
-        <Kpi label="Net PnL (after fees)" value={fmtUsd(s.netPnl, true)} tone={s.netPnl >= 0 ? "good" : "bad"}
-          sub={`gross ${fmtUsd(s.grossPnl, true)}`} />
-        <Kpi label="Winning trades" value={fmtPct(s.winRate)} sub={`${s.wins} / ${s.trades}`} />
-        <Kpi label="Fees paid" value={fmtUsd(s.totalFees)} tone="warn"
-          sub={`borrow ${fmtUsd(s.borrowFees)} · open/close ${fmtUsd(s.tradingFees)}`} />
-        <Kpi label="Liquidations" value={String(s.liquidations)} tone={s.liquidations ? "bad" : "good"}
-          sub={s.liquidations ? `cost ${fmtUsd(s.liquidationLoss, true)}` : "none"} />
-        <Kpi label="Average leverage" value={`${s.avgLeverage.toFixed(1)}×`} sub={`volume ${fmtUsd(s.volumeUsd)}`} />
-      </section>
+      <VerdictHero v={v} />
 
-      <section className="grid2">
-        <div className="card">
-          <h3>Your habits</h3>
-          <div className="insights">
-            {tips.map((t, i) => (
-              <InsightCard key={i} insight={t} />
-            ))}
-          </div>
-        </div>
-        <div className="card">
-          <h3>Cumulative net PnL</h3>
-          <Equity trades={closed} />
-        </div>
-      </section>
-
-      <section className="grid2">
+      <section className="leak">
         <TiltCard tilt={tilt} />
         <RulesCard rules={rules} total={usable.length} />
       </section>
 
-      {data.positions.length > 0 && <OpenPositions positions={data.positions} trades={usable} />}
-
       <Simulator trades={usable} rules={rules} lastClosed={lastClosed} />
 
-      <section className="card">
-        <h3>Where you win, where you lose</h3>
+      {data.positions.length > 0 && <OpenPositions positions={data.positions} trades={usable} />}
+
+      <section className="annex">
+        <h2 className="annex-title">The numbers</h2>
+        <div className="kpis">
+          <Kpi label="Net PnL (after fees)" value={fmtUsd(s.netPnl, true)} tone={s.netPnl >= 0 ? "good" : "bad"}
+            sub={`gross ${fmtUsd(s.grossPnl, true)}`} />
+          <Kpi label="Winning trades" value={fmtPct(s.winRate)} sub={`${s.wins} / ${s.trades}`} />
+          <Kpi label="Fees paid" value={fmtUsd(s.totalFees)} tone="warn"
+            sub={`borrow ${fmtUsd(s.borrowFees)} · open/close ${fmtUsd(s.tradingFees)}`} />
+          <Kpi label="Liquidations" value={String(s.liquidations)} tone={s.liquidations ? "bad" : "good"}
+            sub={s.liquidations ? `cost ${fmtUsd(s.liquidationLoss, true)}` : "none"} />
+          <Kpi label="Average leverage" value={`${s.avgLeverage.toFixed(1)}×`} sub={`volume ${fmtUsd(s.volumeUsd)}`} />
+        </div>
+        <div className="grid2">
+          <div className="panel">
+            <h3>Your habits</h3>
+            <div className="insights">
+              {tips.map((t, i) => (
+                <InsightCard key={i} insight={t} />
+              ))}
+            </div>
+          </div>
+          <div className="panel">
+            <h3>Cumulative net PnL</h3>
+            <Equity trades={closed} />
+          </div>
+        </div>
+      </section>
+
+      <section className="annex">
+        <h2 className="annex-title">Where you win, where you lose</h2>
         <p className="muted small">
           Average net PnL per trade. Groups with fewer than {MIN_SAMPLE} trades are greyed out: too little data to
           conclude.
@@ -404,7 +416,79 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
       </section>
 
       <TradeTable trades={closed} />
+
+      <section className="annex exports">
+        <h2 className="annex-title">Export for your taxes</h2>
+        <p className="muted small">
+          Every closed trade as a realized gain or loss, ready to import. This is a clean record, not tax advice.
+        </p>
+        <div className="export-buttons">
+          <button className="ghost" onClick={() => download(`koinly-${short}.csv`, koinlyCsv(closed))}>
+            Koinly CSV
+          </button>
+          <button className="ghost" onClick={() => download(`cointracker-${short}.csv`, coinTrackerCsv(closed))}>
+            CoinTracker CSV
+          </button>
+          <button className="ghost" onClick={() => download(`trades-${short}.csv`, rawCsv(all))}>
+            Full CSV
+          </button>
+        </div>
+      </section>
     </main>
+  );
+}
+
+// ---------------------------------------------------------------- verdict
+
+function VerdictHero({ v }: { v: Verdict }) {
+  const up = v.net >= 0;
+  const result = (
+    <>
+      You are <span className={up ? "good" : "bad"}>{up ? "up" : "down"} {fmtUsd(Math.abs(v.net))}</span> after fees.
+    </>
+  );
+  const l = v.leak;
+  return (
+    <section className="verdict-hero">
+      <p className="kicker">Your coach’s verdict · {v.trades} trades</p>
+      <h1>
+        {result}
+        {l.kind === "revenge" && (
+          <>
+            {" "}
+            Revenge trading cost you <span className="bad">{fmtUsd(l.amount)}</span>.
+          </>
+        )}
+        {l.kind === "rule" && (
+          <>
+            {" "}
+            One rule would have saved you <span className="good">{fmtUsd(l.amount)}</span>.
+          </>
+        )}
+        {l.kind === "fees" && (
+          <>
+            {" "}
+            Fees took <span className="bad">{fmtUsd(l.amount)}</span>.
+          </>
+        )}
+      </h1>
+      <p className="verdict-why">
+        {l.kind === "revenge" &&
+          `${l.trades} of your trades were opened less than ${l.windowMin} min after a loss${
+            l.medianDelaySec != null ? `, ${fmtDuration(l.medianDelaySec)} later on median` : ""
+          }. They did far worse than the rest of your trading.`}
+        {l.kind === "rule" && `“${l.label}” — ${l.trades} of your trades broke it.`}
+        {l.kind === "fees" && `Before fees you made ${fmtUsd(l.gross, true)}. Your trades are right more often than your PnL says.`}
+        {l.kind === "none" && "No single habit stands out as costing you money. Keep your size in check and keep going."}
+      </p>
+      {v.fix && (
+        <p className="verdict-fix">
+          <span className="fix-label">Start here</span>
+          <b>{v.fix.label}</b>
+          <span className="good">+{fmtUsd(v.fix.saved)} on your history</span>
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -424,7 +508,8 @@ function ShareButton() {
         }
       }}
     >
-      {copied ? "Link copied ✓" : "Copy report link"}
+      {copied ? <IconCheck /> : <IconLink />}
+      {copied ? "Link copied" : "Copy report link"}
     </button>
   );
 }
@@ -445,10 +530,12 @@ function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: 
 }
 
 function InsightCard({ insight }: { insight: Insight }) {
-  const icon = { bad: "▲", warn: "●", good: "✓", info: "i" }[insight.level];
+  const Icon = { bad: IconDown, warn: IconAlert, good: IconCheck, info: IconInfo }[insight.level];
   return (
     <div className={`insight ${insight.level}`}>
-      <span className="insight-icon">{icon}</span>
+      <span className="insight-icon">
+        <Icon />
+      </span>
       <div>
         <b>{insight.title}</b>
         <p>{insight.detail}</p>
@@ -530,7 +617,7 @@ function TiltCard({ tilt }: { tilt: TiltReport }) {
   const { revenge: r, normal: n } = tilt;
   if (r.n === 0) {
     return (
-      <div className="card tilt">
+      <div className="panel tilt">
         <h3>Revenge trading</h3>
         <p className="muted">
           No trade opened within {tilt.windowMin} min of a loss. You know how to take a break: that's rare.
@@ -540,7 +627,7 @@ function TiltCard({ tilt }: { tilt: TiltReport }) {
   }
   const worse = r.avgNet < n.avgNet;
   return (
-    <div className="card tilt">
+    <div className="panel tilt">
       <h3>Revenge trading</h3>
       <p className="muted small">
         Trades opened less than {tilt.windowMin} min after a losing trade closed, compared with all your other
@@ -594,7 +681,7 @@ function TiltColumn({ title, g, tone }: { title: string; g: TiltReport["normal"]
 
 function RulesCard({ rules, total }: { rules: RuleResult[]; total: number }) {
   return (
-    <div className="card rules">
+    <div className="panel rules">
       <h3>Your golden rules</h3>
       <p className="muted small">
         The rules that would have made you the most money, computed on your {total} trades. Each one is also checked
@@ -692,7 +779,8 @@ function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: Rule
         <div className="rule-alert">
           {broken.map((r) => (
             <p key={r.label}>
-              <b>⚠ This trade breaks your rule “{r.label}”.</b> On your history, following it would have saved you{" "}
+              <IconAlert className="rule-alert-icon" />
+              <b>This trade breaks your rule “{r.label}”.</b> On your history, following it would have saved you{" "}
               <b>{fmtUsd(r.saved)}</b> ({r.broken} trades).
             </p>
           ))}
@@ -836,7 +924,7 @@ function TradeTable({ trades }: { trades: Trade[] }) {
                 <td>
                   {t.status === "liquidated" && <span className="pill bad">liquidated</span>}
                   <a className="tx" href={`https://solscan.io/tx/${t.signatures[t.signatures.length - 1]}`} target="_blank" rel="noreferrer" title="View transaction">
-                    ↗
+                    <IconExternal size={14} />
                   </a>
                 </td>
               </tr>

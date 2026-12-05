@@ -117,3 +117,26 @@ describe("analysable trades", () => {
     expect(welchT([1, 2, 1, 2], [10, 11, 10, 11])).toBeLessThan(-2);
   });
 });
+
+describe("verdict", () => {
+  it("leads with revenge trading on the demo wallet", async () => {
+    const { verdict } = await import("./verdict");
+    const { summarize } = await import("./stats");
+    const d = JSON.parse(readFileSync("public/demo/demo-api.json", "utf8"));
+    const ok = analysableTrades(tradesFromApi(d.trades));
+    const v = verdict(summarize(ok), tiltReport(ok), bestRules(ok));
+    expect(v.leak.kind).toBe("revenge");
+    expect(v.fix?.rule.kind).toBe("noRevenge");
+    expect(v.net).toBeLessThan(0);
+  });
+
+  it("falls back to fees when gross is positive but net is not, and nothing else stands out", async () => {
+    const { verdict } = await import("./verdict");
+    const { summarize } = await import("./stats");
+    const ts = Array.from({ length: 6 }, (_, i) =>
+      trade({ openTime: i * 100_000, netPnl: -1, grossPnl: 4, totalFees: 5, tradingFees: 5 }),
+    );
+    const v = verdict(summarize(ts), tiltReport(ts), []);
+    expect(v.leak.kind).toBe("fees");
+  });
+});
