@@ -62,7 +62,7 @@ function writeCache(wallet: string, entry: CacheEntry) {
 
 export async function loadDemo(): Promise<Dataset> {
   const res = await fetch(`${import.meta.env.BASE_URL}demo/demo-api.json`);
-  if (!res.ok) throw new Error("Démo introuvable (public/demo/demo-api.json).");
+  if (!res.ok) throw new Error("Demo snapshot not found (public/demo/demo-api.json).");
   const d = await res.json();
   return {
     wallet: d.wallet,

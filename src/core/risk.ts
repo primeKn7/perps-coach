@@ -34,7 +34,7 @@ export interface RiskEstimate {
   medianDurationSec: number | null;
   /** Price move against the position that wipes the collateral, ignoring fees: ≈ 1 / leverage. */
   adverseMoveToLiquidation: number;
-  confidence: "aucune" | "faible" | "moyenne" | "bonne";
+  confidence: "none" | "low" | "medium" | "good";
 }
 
 /** Weight of the prior, in "virtual trades". */
@@ -67,7 +67,7 @@ export function estimateRisk(trades: Trade[], plan: PlannedTrade): RiskEstimate 
   const closed = analysableTrades(trades);
   const range: [number, number] = [plan.leverage / 1.5, plan.leverage * 1.5];
   let similar = closed.filter((t) => t.leverage >= range[0] && t.leverage <= range[1]);
-  const filters = [`levier ×${range[0].toFixed(1)}–×${range[1].toFixed(1)}`];
+  const filters = [`leverage ${range[0].toFixed(1)}×–${range[1].toFixed(1)}×`];
 
   // Narrow down by asset and side only when it still leaves a usable sample.
   if (plan.asset) {
@@ -104,6 +104,6 @@ export function estimateRisk(trades: Trade[], plan: PlannedTrade): RiskEstimate 
     avgFees: n ? similar.reduce((a, t) => a + t.totalFees, 0) / n : null,
     medianDurationSec: median(similar.map((t) => t.durationSec ?? 0)),
     adverseMoveToLiquidation: 1 / Math.max(plan.leverage, 1),
-    confidence: n === 0 ? "aucune" : n < 10 ? "faible" : n < 30 ? "moyenne" : "bonne",
+    confidence: n === 0 ? "none" : n < 10 ? "low" : n < 30 ? "medium" : "good",
   };
 }

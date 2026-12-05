@@ -114,10 +114,10 @@ export function leverageBucket(lev: number): string {
 }
 
 /** 4-hour blocks in the viewer's local time zone, so samples stay large enough. */
-export const HOUR_BUCKETS = ["00h–04h", "04h–08h", "08h–12h", "12h–16h", "16h–20h", "20h–24h"];
+export const HOUR_BUCKETS = ["00:00–04:00", "04:00–08:00", "08:00–12:00", "12:00–16:00", "16:00–20:00", "20:00–24:00"];
 export const hourBucket = (t: Trade) => HOUR_BUCKETS[Math.floor(new Date(t.openTime * 1000).getHours() / 4)];
 
-export const WEEKDAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 export const weekday = (t: Trade) => WEEKDAYS[(new Date(t.openTime * 1000).getDay() + 6) % 7];
 
 export const DURATION_BUCKETS = ["< 15 min", "15 min – 1 h", "1 h – 6 h", "6 h – 24 h", "> 24 h"];
@@ -159,16 +159,16 @@ export interface Insight {
 }
 
 export const fmtUsd = (x: number, signed = false) => {
-  const s = Math.abs(x).toLocaleString("fr-FR", { maximumFractionDigits: Math.abs(x) < 100 ? 2 : 0 });
+  const s = Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: Math.abs(x) < 100 ? 2 : 0 });
   const sign = x < 0 ? "−" : signed && x > 0 ? "+" : "";
-  return `${sign}${s} $`;
+  return `${sign}$${s}`;
 };
-export const fmtPct = (x: number) => `${Math.round(x * 100)} %`;
+export const fmtPct = (x: number) => `${Math.round(x * 100)}%`;
 export function fmtDuration(sec: number | null): string {
   if (sec == null) return "—";
   if (sec < 3600) return `${Math.round(sec / 60)} min`;
-  if (sec < 86400) return `${(sec / 3600).toFixed(1).replace(".", ",")} h`;
-  return `${(sec / 86400).toFixed(1).replace(".", ",")} j`;
+  if (sec < 86400) return `${(sec / 3600).toFixed(1)} h`;
+  return `${(sec / 86400).toFixed(1)} d`;
 }
 
 /**
@@ -191,8 +191,8 @@ export function insights(trades: Trade[]): Insight[] {
   if (trades.length < MIN_SAMPLE) {
     out.push({
       level: "info",
-      title: "Pas assez de trades pour conclure",
-      detail: `Seulement ${trades.length} trade(s) clôturé(s) trouvé(s). Les tendances ci-dessous sont à prendre avec des pincettes.`,
+      title: "Not enough trades to conclude",
+      detail: `Only ${trades.length} closed trade(s) found. Take the trends below with a grain of salt.`,
     });
   }
   const s = summarize(trades);
@@ -203,28 +203,28 @@ export function insights(trades: Trade[]): Insight[] {
     if (s.grossPnl > 0 && s.netPnl <= 0) {
       out.push({
         level: "bad",
-        title: "Les frais mangent tout ton edge",
-        detail: `Avant frais tu gagnes ${fmtUsd(s.grossPnl, true)}, mais ${fmtUsd(s.totalFees)} de frais te font finir à ${fmtUsd(s.netPnl, true)}.`,
+        title: "Fees eat your whole edge",
+        detail: `Before fees you make ${fmtUsd(s.grossPnl, true)}, but ${fmtUsd(s.totalFees)} of fees leave you at ${fmtUsd(s.netPnl, true)}.`,
       });
     } else if (s.grossPnl > 0) {
       out.push({
         level: s.totalFees / s.grossPnl > 0.3 ? "warn" : "info",
-        title: `Les frais coûtent ${fmtPct(s.totalFees / s.grossPnl)} de tes gains bruts`,
-        detail: `${fmtUsd(s.totalFees)} de frais au total, dont ${fmtUsd(s.borrowFees)} d'intérêts d'emprunt (borrow) et ${fmtUsd(s.tradingFees)} d'ouverture/fermeture.`,
+        title: `Fees cost ${fmtPct(s.totalFees / s.grossPnl)} of your gross gains`,
+        detail: `${fmtUsd(s.totalFees)} of fees in total: ${fmtUsd(s.borrowFees)} of borrow interest and ${fmtUsd(s.tradingFees)} of open/close fees.`,
       });
     } else {
       out.push({
         level: "warn",
-        title: `${fmtUsd(s.totalFees)} de frais en plus de tes pertes`,
-        detail: `Perte brute ${fmtUsd(s.grossPnl, true)}, et les frais (${fmtUsd(s.borrowFees)} de borrow, ${fmtUsd(s.tradingFees)} d'ouverture/fermeture) l'aggravent.`,
+        title: `${fmtUsd(s.totalFees)} of fees on top of your losses`,
+        detail: `Gross loss ${fmtUsd(s.grossPnl, true)}, and fees (${fmtUsd(s.borrowFees)} borrow, ${fmtUsd(s.tradingFees)} open/close) make it worse.`,
       });
     }
   }
   if (s.borrowFees > 0 && s.totalFees > 0 && s.borrowFees / s.totalFees > 0.4) {
     out.push({
       level: "warn",
-      title: "Tu paies beaucoup d'intérêts d'emprunt",
-      detail: `${fmtPct(s.borrowFees / s.totalFees)} de tes frais sont du borrow horaire : tes positions restent ouvertes longtemps.`,
+      title: "You pay a lot of borrow interest",
+      detail: `${fmtPct(s.borrowFees / s.totalFees)} of your fees are hourly borrow: your positions stay open a long time.`,
     });
   }
 
@@ -232,8 +232,8 @@ export function insights(trades: Trade[]): Insight[] {
   if (s.liquidations > 0) {
     out.push({
       level: "bad",
-      title: `${s.liquidations} liquidation(s) sur ${s.trades} trades (${fmtPct(s.liquidations / s.trades)})`,
-      detail: `Elles t'ont coûté ${fmtUsd(s.liquidationLoss, true)} au total, frais de liquidation compris (${fmtUsd(s.liquidationFees)}).`,
+      title: `${s.liquidations} liquidation(s) out of ${s.trades} trades (${fmtPct(s.liquidations / s.trades)})`,
+      detail: `They cost you ${fmtUsd(s.liquidationLoss, true)} in total, liquidation fees included (${fmtUsd(s.liquidationFees)}).`,
     });
   }
 
@@ -242,8 +242,8 @@ export function insights(trades: Trade[]): Insight[] {
   if (lev && lev.worst.avgNet < 0 && lev.worst.key !== lev.best.key) {
     out.push({
       level: "bad",
-      title: `Ton levier qui te coûte le plus : ${lev.worst.key}`,
-      detail: `${lev.worst.n} trades, ${fmtPct(lev.worst.winRate)} gagnants, ${fmtUsd(lev.worst.avgNet, true)} en moyenne par trade (${fmtPct(lev.worst.liqRate)} liquidés). À ${lev.best.key} : ${fmtUsd(lev.best.avgNet, true)} par trade.`,
+      title: `The leverage that costs you the most: ${lev.worst.key}`,
+      detail: `${lev.worst.n} trades, ${fmtPct(lev.worst.winRate)} winners, ${fmtUsd(lev.worst.avgNet, true)} per trade on average (${fmtPct(lev.worst.liqRate)} liquidated). At ${lev.best.key}: ${fmtUsd(lev.best.avgNet, true)} per trade.`,
     });
   }
   const high = trades.filter((t) => t.leverage > 20);
@@ -254,8 +254,8 @@ export function insights(trades: Trade[]): Insight[] {
     if (hl > ll + 0.05) {
       out.push({
         level: "warn",
-        title: "Au-dessus de ×20, tu te fais liquider beaucoup plus",
-        detail: `${fmtPct(hl)} de liquidations au-dessus de ×20 (${high.length} trades), contre ${fmtPct(ll)} en dessous (${low.length} trades).`,
+        title: "Above 20×, you get liquidated far more often",
+        detail: `${fmtPct(hl)} liquidated above 20× (${high.length} trades), against ${fmtPct(ll)} below (${low.length} trades).`,
       });
     }
   }
@@ -265,24 +265,24 @@ export function insights(trades: Trade[]): Insight[] {
   if (asset && asset.worst.avgNet < 0) {
     out.push({
       level: "warn",
-      title: `Ton pire actif : ${asset.worst.key}`,
-      detail: `${asset.worst.n} trades, ${fmtUsd(asset.worst.netPnl, true)} au total (${fmtPct(asset.worst.winRate)} gagnants). Meilleur : ${asset.best.key} (${fmtUsd(asset.best.netPnl, true)}).`,
+      title: `Your worst asset: ${asset.worst.key}`,
+      detail: `${asset.worst.n} trades, ${fmtUsd(asset.worst.netPnl, true)} in total (${fmtPct(asset.worst.winRate)} winners). Best: ${asset.best.key} (${fmtUsd(asset.best.netPnl, true)}).`,
     });
   }
   const hour = extremes(b.hour, trades, hourBucket);
   if (hour && hour.worst.avgNet < 0) {
     out.push({
       level: "warn",
-      title: `Tes pires heures : ${hour.worst.key}`,
-      detail: `${hour.worst.n} trades ouverts sur ce créneau, ${fmtUsd(hour.worst.avgNet, true)} en moyenne. Ton meilleur créneau : ${hour.best.key} (${fmtUsd(hour.best.avgNet, true)} par trade). Heure locale de ton navigateur.`,
+      title: `Your worst hours: ${hour.worst.key}`,
+      detail: `${hour.worst.n} trades opened in this slot, ${fmtUsd(hour.worst.avgNet, true)} on average. Your best slot: ${hour.best.key} (${fmtUsd(hour.best.avgNet, true)} per trade). Your browser's local time.`,
     });
   }
   const side = extremes(b.side, trades, (t) => (t.side === "long" ? "Long" : "Short"));
   if (side && side.worst.avgNet < 0 && side.best.avgNet > 0) {
     out.push({
       level: "info",
-      title: `Tu es meilleur en ${side.best.key.toLowerCase()} qu'en ${side.worst.key.toLowerCase()}`,
-      detail: `${side.best.key} : ${fmtUsd(side.best.avgNet, true)} par trade (${side.best.n}). ${side.worst.key} : ${fmtUsd(side.worst.avgNet, true)} par trade (${side.worst.n}).`,
+      title: `You do better ${side.best.key.toLowerCase()} than ${side.worst.key.toLowerCase()}`,
+      detail: `${side.best.key}: ${fmtUsd(side.best.avgNet, true)} per trade (${side.best.n}). ${side.worst.key}: ${fmtUsd(side.worst.avgNet, true)} per trade (${side.worst.n}).`,
     });
   }
 
@@ -294,16 +294,16 @@ export function insights(trades: Trade[]): Insight[] {
   if (winners.length >= MIN_SAMPLE && losers.length >= MIN_SAMPLE && mw != null && ml != null && ml > mw * 1.5) {
     out.push({
       level: "warn",
-      title: "Tu laisses courir tes pertes",
-      detail: `Durée médiane d'un trade perdant : ${fmtDuration(ml)}, contre ${fmtDuration(mw)} pour un gagnant. Tu coupes vite tes gains et tu gardes tes pertes.`,
+      title: "You let your losers run",
+      detail: `Median duration of a losing trade: ${fmtDuration(ml)}, against ${fmtDuration(mw)} for a winner. You cut your winners early and hold your losers.`,
     });
   }
 
   if (s.trades >= MIN_SAMPLE && s.netPnl > 0 && s.liquidations === 0) {
     out.push({
       level: "good",
-      title: "Bilan positif et aucune liquidation",
-      detail: `${fmtUsd(s.netPnl, true)} net après tous les frais sur ${s.trades} trades.`,
+      title: "Profitable and never liquidated",
+      detail: `${fmtUsd(s.netPnl, true)} net after every fee over ${s.trades} trades.`,
     });
   }
   return out;

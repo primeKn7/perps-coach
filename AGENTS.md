@@ -6,7 +6,7 @@ Projet hackathon Solana (Perps & Prediction Markets, deadline 8 déc. 2026 16h E
 
 ## Stack
 
-- Vite 6 + React 19 + TypeScript, aucun backend. UI en **français**.
+- Vite 6 + React 19 + TypeScript, aucun backend. UI en **anglais** (cible : juges et traders internationaux).
 - `@solana/kit` (PDA, adresses, base58), `@noble/hashes` (sha256 des discriminators).
 - Tests : vitest (`npm test`). Build : `npm run build` (typecheck + vite).
 

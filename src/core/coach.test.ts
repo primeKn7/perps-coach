@@ -61,7 +61,7 @@ describe("tilt", () => {
     expect(r.leverageRatio).toBe(2);
     // normal avg = (−10 + 20) / 2 = 5 ; revenge sum = −400 ; excess = −400 − 10·5
     expect(r.excessLoss).toBeCloseTo(-450);
-    expect(r.strength).toBe("nette");
+    expect(r.strength).toBe("strong");
   });
 
   it("finds revenge trading on the demo wallet", () => {

@@ -138,8 +138,8 @@ describe("stats, risk and export", () => {
     expect(r.liquidation.raw).toBeCloseTo(0.275);
     // Shrunk towards the overall rate (11/80), so a bit lower.
     expect(r.liquidation.smoothed).toBeLessThan(0.275);
-    expect(r.confidence).toBe("bonne");
-    expect(estimateRisk(trades, { leverage: 100 }).confidence).toBe("aucune");
+    expect(r.confidence).toBe("good");
+    expect(estimateRisk(trades, { leverage: 100 }).confidence).toBe("none");
   });
 
   it("exports Koinly and CoinTracker CSV", () => {

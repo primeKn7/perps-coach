@@ -43,13 +43,13 @@ const RECENT_SHARE = 0.3;
 export function ruleLabel(r: Rule): string {
   switch (r.kind) {
     case "maxLeverage":
-      return `Jamais au-dessus de ×${r.max}`;
+      return `Never above ${r.max}×`;
     case "noHours":
-      return `Pas de trade entre ${r.bucket.replace("–", " et ")} (heure locale)`;
+      return `No trades between ${r.bucket.replace("–", " and ")} (local time)`;
     case "noAsset":
-      return `Ne plus trader ${r.asset}`;
+      return `Stop trading ${r.asset}`;
     case "noRevenge":
-      return `Attendre ${r.windowMin} min après une perte avant de retrader`;
+      return `Wait ${r.windowMin} min after a loss before trading again`;
   }
 }
 

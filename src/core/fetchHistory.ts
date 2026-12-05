@@ -58,7 +58,7 @@ async function post<T>(url: string, body: unknown, signal?: AbortSignal): Promis
       continue;
     }
     if (res.status === 429 || res.status >= 500) {
-      if (attempt >= 8) throw new Error(`RPC ${res.status} après ${attempt} essais`);
+      if (attempt >= 8) throw new Error(`RPC ${res.status} after ${attempt} attempts`);
       await sleep(1000 * 2 ** Math.min(attempt, 4), signal);
       continue;
     }
@@ -129,7 +129,7 @@ async function fetchTransactions(
       }
       done += pending.length - failed.length;
       onProgress(done);
-      if (failed.length && attempt >= 8) throw new Error(`RPC: ${failed.length} transactions impossibles à récupérer`);
+      if (failed.length && attempt >= 8) throw new Error(`RPC: ${failed.length} transactions could not be fetched`);
       if (failed.length) await sleep(1000 * 2 ** Math.min(attempt, 4), signal);
       pending = failed;
     }

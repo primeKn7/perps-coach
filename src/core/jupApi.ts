@@ -80,7 +80,7 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
       await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
       continue;
     }
-    throw new Error(`API Jupiter ${res.status}`);
+    throw new Error(`Jupiter API ${res.status}`);
   }
 }
 

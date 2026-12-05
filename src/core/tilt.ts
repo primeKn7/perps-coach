@@ -34,8 +34,8 @@ export interface TiltReport {
   t: number;
   /** Enough data and a clear difference (|t| ≥ 2). */
   significant: boolean;
-  /** How much the data supports the difference: nette (|t| ≥ 2), probable (|t| ≥ 1.5), faible otherwise. */
-  strength: "nette" | "probable" | "faible";
+  /** How much the data supports the difference: strong (|t| ≥ 2), likely (|t| ≥ 1.5), weak otherwise. */
+  strength: "strong" | "likely" | "weak";
 }
 
 function stats(ts: Trade[]): GroupStats {
@@ -102,6 +102,6 @@ export function tiltReport(trades: Trade[], windowMin = TILT_WINDOW_MIN): TiltRe
     excessLoss: r.sumNet - r.n * nm.avgNet,
     t,
     significant: enough && Math.abs(t) >= 2,
-    strength: enough && Math.abs(t) >= 2 ? "nette" : enough && Math.abs(t) >= 1.5 ? "probable" : "faible",
+    strength: enough && Math.abs(t) >= 2 ? "strong" : enough && Math.abs(t) >= 1.5 ? "likely" : "weak",
   };
 }

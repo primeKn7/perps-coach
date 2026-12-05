@@ -66,9 +66,9 @@ export default function App() {
       if (ctrl.signal.aborted) return;
       const hint =
         settings.source === "rpc"
-          ? "Essaie avec ton propre RPC (lien « Vérifier on-chain » en bas de page)."
-          : "L'API Jupiter ne répond pas : réessaie, ou passe en mode on-chain (lien « Vérifier on-chain » en bas de page).";
-      setView({ kind: "home", error: `Échec de la récupération : ${(e as Error).message}. ${hint}` });
+          ? "Try your own RPC (“Verify on-chain” link at the bottom of the page)."
+          : "The Jupiter API is not responding: try again, or switch to on-chain mode (“Verify on-chain” link at the bottom of the page).";
+      setView({ kind: "home", error: `Could not load the history: ${(e as Error).message}. ${hint}` });
     }
   }
 
@@ -87,7 +87,7 @@ export default function App() {
         <button className="brand" onClick={goHome}>
           <span className="logo">◢</span> Perps Coach
         </button>
-        <span className="tag">Jupiter Perps · lecture seule</span>
+        <span className="tag">Jupiter Perps · read-only</span>
       </header>
       {view.kind === "home" && (
         <Home error={view.error} onAnalyze={analyze} />
@@ -112,12 +112,12 @@ export default function App() {
           />
         )}
         <p>
-          Outil d'analyse en lecture seule : aucune connexion de wallet, aucune signature. Les estimations viennent de ton
-          propre historique et ne sont pas des conseils financiers. Données :{" "}
-          {settings.source === "rpc" ? "événements on-chain du programme Jupiter Perps" : "API publique Jupiter Perps"}.
-          Chaque trade renvoie vers sa transaction sur Solscan.{" "}
+          Read-only analytics: no wallet connection, no signature. Estimates come from your own history and are not
+          financial advice. Data:{" "}
+          {settings.source === "rpc" ? "on-chain events of the Jupiter Perps program" : "public Jupiter Perps API"}.
+          Every trade links to its transaction on Solscan.{" "}
           <button className="link" onClick={() => setShowSettings(!showSettings)}>
-            {settings.source === "rpc" ? "Mode on-chain actif · modifier" : "Vérifier on-chain"}
+            {settings.source === "rpc" ? "On-chain mode on · change" : "Verify on-chain"}
           </button>
         </p>
       </footer>
@@ -132,38 +132,37 @@ function DataSettings(props: { settings: Settings; onSettings: (s: Settings) => 
   return (
     <div className="settings card">
         <div className="settings-head">
-          <b>Vérifier on-chain</b>
+          <b>Verify on-chain</b>
           <button className="link" onClick={props.onClose}>
-            Fermer
+            Close
           </button>
         </div>
       <label>
-        Source des données
+        Data source
         <div className="seg">
           <button
             type="button"
             className={props.settings.source === "api" ? "on" : ""}
             onClick={() => props.onSettings({ ...props.settings, source: "api" })}
           >
-            API Jupiter (rapide)
+            Jupiter API (fast)
           </button>
           <button
             type="button"
             className={props.settings.source === "rpc" ? "on" : ""}
             onClick={() => props.onSettings({ ...props.settings, source: "rpc" })}
           >
-            On-chain (vérification)
+            On-chain (verification)
           </button>
         </div>
       </label>
       <p className="hint">
-        L'API publique de Jupiter renvoie tout l'historique en quelques secondes. Le mode on-chain décode nous-mêmes
-        les événements du programme Jupiter Perps via un RPC Solana : plus lent, mais sans tiers de confiance.
+        The public Jupiter API returns the whole history in a few seconds. On-chain mode decodes the Jupiter Perps program events itself through a Solana RPC: slower, but with no trusted third party.
       </p>
       {props.settings.source === "rpc" && (
         <>
       <label>
-        URL RPC Solana (optionnel)
+        Solana RPC URL (optional)
         <input
           value={props.settings.rpcUrl}
           onChange={(e) => props.onSettings({ ...props.settings, rpcUrl: e.target.value.trim() })}
@@ -172,18 +171,17 @@ function DataSettings(props: { settings: Settings; onSettings: (s: Settings) => 
         />
       </label>
       <p className="hint">
-        Le RPC public de Solana est très lent (~1 transaction/s). Une clé gratuite Helius, QuickNode ou Triton rend
-        l'analyse 10 à 50× plus rapide. Elle reste dans ton navigateur.
+        The public Solana RPC is very slow (~1 transaction/s). A free Helius, QuickNode or Triton key makes the analysis 10 to 50× faster. It stays in your browser.
       </p>
       <label>
-        Transactions analysées (les plus récentes)
+        Transactions to read (most recent)
         <select
           value={props.settings.maxTransactions}
           onChange={(e) => props.onSettings({ ...props.settings, maxTransactions: Number(e.target.value) })}
         >
           {[300, 1500, 5000, 20000].map((n) => (
             <option key={n} value={n}>
-              {n.toLocaleString("fr-FR")}
+              {n.toLocaleString("en-US")}
             </option>
           ))}
         </select>
@@ -202,14 +200,14 @@ function Home(props: { error?: string; onAnalyze: (wallet: string) => void }) {
   return (
     <main className="home">
       <h1>
-        Ton historique Jupiter Perps,
+        Your Jupiter Perps history,
         <br />
-        <em>sans te mentir.</em>
+        <em>without the lies.</em>
       </h1>
       <p className="lead">
-        Colle ton adresse de wallet. Perps Coach reconstruit chaque position ouverte, fermée ou liquidée, calcule ton vrai
-        PnL après tous les frais, détecte quand tu trades <b>sous le coup d'une perte</b>, et te donne des règles
-        personnelles, chiffrées en dollars sur ton propre historique.
+        Paste your wallet address. Perps Coach rebuilds every position you opened, closed or got liquidated on, computes
+        your real PnL after every fee, detects when you trade <b>right after a loss</b>, and gives you personal rules,
+        priced in dollars on your own history.
       </p>
       <form
         className="search"
@@ -221,32 +219,32 @@ function Home(props: { error?: string; onAnalyze: (wallet: string) => void }) {
         <input
           value={wallet}
           onChange={(e) => setWallet(e.target.value)}
-          placeholder="Adresse de wallet Solana"
+          placeholder="Solana wallet address"
           spellCheck={false}
           autoFocus
         />
         <button className="primary" disabled={!valid}>
-          Analyser
+          Analyze
         </button>
       </form>
       {wallet && !valid && <p className="hint bad">Adresse Solana invalide.</p>}
       {props.error && <p className="hint bad">{props.error}</p>}
       <div className="how">
         <div>
-          <b>Ton vrai résultat</b>
-          <span>Frais d'ouverture, intérêts d'emprunt horaires, liquidations : tout est déduit, chaque trade est vérifiable sur Solscan.</span>
+          <b>Your real result</b>
+          <span>Open and close fees, hourly borrow fees, liquidations: everything is deducted, and every trade can be checked on Solscan.</span>
         </div>
         <div>
-          <b>Ton tilt, chiffré</b>
-          <span>Les trades ouverts juste après une perte, comparés aux autres : combien la revanche t'a coûté.</span>
+          <b>Your tilt, priced</b>
+          <span>Trades opened right after a loss, compared with the others: what revenge trading cost you.</span>
         </div>
         <div>
-          <b>Tes règles d'or</b>
-          <span>« Jamais au-dessus de ×20 » : ce que chaque règle t'aurait rapporté, vérifié sur tes trades récents.</span>
+          <b>Your golden rules</b>
+          <span>“Never above 20×”: what each rule would have made you, checked on your recent trades.</span>
         </div>
         <div>
-          <b>Avant de cliquer</b>
-          <span>Ton risque de liquidation d'après tes trades similaires, et une alerte si le trade enfreint tes règles.</span>
+          <b>Before you click</b>
+          <span>Your liquidation risk from your similar trades, and a warning when a trade breaks your rules.</span>
         </div>
       </div>
     </main>
@@ -257,10 +255,10 @@ function Loading({ progress, publicRpc, onCancel }: { progress: Progress | null;
   const pct = progress && progress.total ? progress.done / progress.total : 0;
   const label =
     !progress
-      ? "Lecture de ton historique Jupiter Perps…"
+      ? "Reading your Jupiter Perps history…"
       : progress.phase === "signatures"
-        ? `Recherche de tes positions (${progress.done}/${progress.total} comptes)…`
-        : `Lecture des transactions : ${progress.done} / ${progress.total}`;
+        ? `Finding your positions (${progress.done}/${progress.total} accounts)…`
+        : `Reading transactions: ${progress.done} / ${progress.total}`;
   return (
     <main className="loading">
       <div className="spinner" />
@@ -270,12 +268,12 @@ function Loading({ progress, publicRpc, onCancel }: { progress: Progress | null;
       </div>
       {publicRpc && progress?.phase === "transactions" && progress.total > 200 && (
         <p className="hint">
-          RPC public : environ {Math.ceil((progress.total - progress.done) / 60)} min restantes. Ajoute ton propre RPC (lien
-          « Vérifier on-chain » en bas de page) pour aller beaucoup plus vite. Les transactions déjà lues sont gardées en cache.
+          Public RPC: about {Math.ceil((progress.total - progress.done) / 60)} min left. Add your own RPC (“Verify on-chain”
+          link at the bottom of the page) to go much faster. Transactions already read are cached.
         </p>
       )}
       <button className="ghost" onClick={onCancel}>
-        Annuler
+        Cancel
       </button>
     </main>
   );
@@ -305,13 +303,13 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
     return (
       <main className="report">
         <div className="card empty">
-          <h2>Aucun trade Jupiter Perps trouvé</h2>
+          <h2>No Jupiter Perps trades found</h2>
           <p>
-            Le wallet {short} n'a pas de position clôturée dans les transactions analysées
-            {openCount ? ` (${openCount} position(s) encore ouverte(s))` : ""}.
+            Wallet {short} has no closed position in the transactions read
+            {openCount ? ` (${openCount} position(s) still open)` : ""}.
           </p>
           <button className="primary" onClick={onBack}>
-            Essayer un autre wallet
+            Try another wallet
           </button>
         </div>
       </main>
@@ -326,14 +324,14 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
             Wallet <code title={data.wallet}>{short}</code>
           </h2>
           <p className="muted">
-            {s.trades} trades clôturés du {fmtDate(s.firstTrade)} au {fmtDate(s.lastTrade)}
-            {openCount > 0 && ` · ${openCount} position(s) ouverte(s) ignorée(s)`}
-            {partial > 0 && ` · ${partial} trade(s) dont l'ouverture précède l'historique lu`}
+            {s.trades} closed trades from {fmtDate(s.firstTrade)} to {fmtDate(s.lastTrade)}
+            {openCount > 0 && ` · ${openCount} open position(s) not counted`}
+            {partial > 0 && ` · ${partial} trade(s) opened before the history starts`}
           </p>
           {data.truncated && (
             <p className="hint warn">
-              Historique tronqué : seules les transactions les plus récentes ont été lues. Augmente la limite (lien
-              « Vérifier on-chain » en bas de page) pour remonter plus loin.
+              Truncated history: only the most recent transactions were read. Raise the limit (“Verify on-chain” link at
+              the bottom of the page) to go further back.
             </p>
           )}
         </div>
@@ -345,29 +343,29 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
             Export CoinTracker
           </button>
           <button className="ghost" onClick={() => download(`trades-${short}.csv`, rawCsv(all))}>
-            CSV complet
+            Full CSV
           </button>
           <ShareButton />
           <button className="link" onClick={onBack}>
-            Nouvelle analyse
+            New analysis
           </button>
         </div>
       </section>
 
       <section className="kpis">
-        <Kpi label="PnL net (après frais)" value={fmtUsd(s.netPnl, true)} tone={s.netPnl >= 0 ? "good" : "bad"}
-          sub={`brut ${fmtUsd(s.grossPnl, true)}`} />
-        <Kpi label="Trades gagnants" value={fmtPct(s.winRate)} sub={`${s.wins} / ${s.trades}`} />
-        <Kpi label="Frais payés" value={fmtUsd(s.totalFees)} tone="warn"
-          sub={`borrow ${fmtUsd(s.borrowFees)} · ouv./ferm. ${fmtUsd(s.tradingFees)}`} />
+        <Kpi label="Net PnL (after fees)" value={fmtUsd(s.netPnl, true)} tone={s.netPnl >= 0 ? "good" : "bad"}
+          sub={`gross ${fmtUsd(s.grossPnl, true)}`} />
+        <Kpi label="Winning trades" value={fmtPct(s.winRate)} sub={`${s.wins} / ${s.trades}`} />
+        <Kpi label="Fees paid" value={fmtUsd(s.totalFees)} tone="warn"
+          sub={`borrow ${fmtUsd(s.borrowFees)} · open/close ${fmtUsd(s.tradingFees)}`} />
         <Kpi label="Liquidations" value={String(s.liquidations)} tone={s.liquidations ? "bad" : "good"}
-          sub={s.liquidations ? `coût ${fmtUsd(s.liquidationLoss, true)}` : "aucune"} />
-        <Kpi label="Levier moyen" value={`×${s.avgLeverage.toFixed(1)}`} sub={`volume ${fmtUsd(s.volumeUsd)}`} />
+          sub={s.liquidations ? `cost ${fmtUsd(s.liquidationLoss, true)}` : "none"} />
+        <Kpi label="Average leverage" value={`${s.avgLeverage.toFixed(1)}×`} sub={`volume ${fmtUsd(s.volumeUsd)}`} />
       </section>
 
       <section className="grid2">
         <div className="card">
-          <h3>Tes habitudes</h3>
+          <h3>Your habits</h3>
           <div className="insights">
             {tips.map((t, i) => (
               <InsightCard key={i} insight={t} />
@@ -375,7 +373,7 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
           </div>
         </div>
         <div className="card">
-          <h3>PnL net cumulé</h3>
+          <h3>Cumulative net PnL</h3>
           <Equity trades={closed} />
         </div>
       </section>
@@ -390,18 +388,18 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
       <Simulator trades={usable} rules={rules} lastClosed={lastClosed} />
 
       <section className="card">
-        <h3>Où tu gagnes, où tu perds</h3>
+        <h3>Where you win, where you lose</h3>
         <p className="muted small">
-          PnL net moyen par trade. Les groupes de moins de {MIN_SAMPLE} trades sont grisés : trop peu de données pour
-          conclure.
+          Average net PnL per trade. Groups with fewer than {MIN_SAMPLE} trades are greyed out: too little data to
+          conclude.
         </p>
         <div className="breakdowns">
-          <Breakdown title="Levier" rows={b.leverage} />
-          <Breakdown title="Actif" rows={b.asset} />
-          <Breakdown title="Sens" rows={b.side} />
-          <Breakdown title="Heure d'ouverture (heure locale)" rows={b.hour} />
-          <Breakdown title="Jour" rows={b.weekday} />
-          <Breakdown title="Durée" rows={b.duration} />
+          <Breakdown title="Leverage" rows={b.leverage} />
+          <Breakdown title="Asset" rows={b.asset} />
+          <Breakdown title="Side" rows={b.side} />
+          <Breakdown title="Opening time (local time)" rows={b.hour} />
+          <Breakdown title="Day" rows={b.weekday} />
+          <Breakdown title="Duration" rows={b.duration} />
         </div>
       </section>
 
@@ -426,15 +424,15 @@ function ShareButton() {
         }
       }}
     >
-      {copied ? "Lien copié ✓" : "Copier le lien du rapport"}
+      {copied ? "Link copied ✓" : "Copy report link"}
     </button>
   );
 }
 
 const fmtDate = (sec: number | null) =>
-  sec == null ? "—" : new Date(sec * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+  sec == null ? "—" : new Date(sec * 1000).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" });
 const fmtDateTime = (sec: number) =>
-  new Date(sec * 1000).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+  new Date(sec * 1000).toLocaleString("en-US", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "good" | "bad" | "warn" }) {
   return (
@@ -475,18 +473,18 @@ function Equity({ trades }: { trades: Trade[] }) {
   const last = ys[ys.length - 1];
   return (
     <div className="equity">
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="PnL net cumulé">
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Cumulative net PnL">
         <line x1="0" x2={W} y1={y(0)} y2={y(0)} className="zero" />
         <polygon points={`0,${y(0)} ${line} ${W},${y(0)}`} className={last >= 0 ? "area good" : "area bad"} />
         <polyline points={line} className={last >= 0 ? "curve good" : "curve bad"} />
         {liqs.map(({ t, i }) => (
           <circle key={t.id} cx={x(i)} cy={y(ys[i])} r="4" className="liq-dot">
-            <title>Liquidation {t.asset} ×{t.leverage.toFixed(1)} : {fmtUsd(t.netPnl, true)}</title>
+            <title>Liquidation {t.asset} {t.leverage.toFixed(1)}×: {fmtUsd(t.netPnl, true)}</title>
           </circle>
         ))}
       </svg>
       <div className="legend">
-        <span>{fmtUsd(last, true)} sur {pts.length} trades</span>
+        <span>{fmtUsd(last, true)} over {pts.length} trades</span>
         {liqs.length > 0 && (
           <span>
             <i className="dot" /> liquidation
@@ -514,7 +512,7 @@ function Breakdown({ title, rows }: { title: string; rows: GroupRow[] }) {
                 </div>
               </td>
               <td className={`num ${r.avgNet >= 0 ? "good" : "bad"}`}>{fmtUsd(r.avgNet, true)}</td>
-              <td className="num muted" title="trades · gagnants · liquidés">
+              <td className="num muted" title="trades · winners · liquidated">
                 {r.n} · {fmtPct(r.winRate)}
                 {r.liquidations > 0 && <span className="bad"> · {r.liquidations} liq.</span>}
               </td>
@@ -533,9 +531,9 @@ function TiltCard({ tilt }: { tilt: TiltReport }) {
   if (r.n === 0) {
     return (
       <div className="card tilt">
-        <h3>Trading de revanche</h3>
+        <h3>Revenge trading</h3>
         <p className="muted">
-          Aucun trade ouvert dans les {tilt.windowMin} min qui suivent une perte. Tu sais faire une pause : c'est rare.
+          No trade opened within {tilt.windowMin} min of a loss. You know how to take a break: that's rare.
         </p>
       </div>
     );
@@ -543,41 +541,40 @@ function TiltCard({ tilt }: { tilt: TiltReport }) {
   const worse = r.avgNet < n.avgNet;
   return (
     <div className="card tilt">
-      <h3>Trading de revanche</h3>
+      <h3>Revenge trading</h3>
       <p className="muted small">
-        Trades ouverts moins de {tilt.windowMin} min après la clôture d'un trade perdant, comparés à tous tes autres
+        Trades opened less than {tilt.windowMin} min after a losing trade closed, compared with all your other
         trades.
       </p>
       {worse ? (
         <p className="tilt-headline">
-          Après une perte, tu retrades en <b>{fmtDuration(tilt.medianDelaySec)}</b> (médiane). Ces{" "}
-          <b>{r.n} trades de revanche</b> t'ont coûté <b className="bad">{fmtUsd(-tilt.excessLoss)}</b> de plus que si
-          tu les avais tradés comme d'habitude.
+          After a loss, you trade again within <b>{fmtDuration(tilt.medianDelaySec)}</b> (median). These{" "}
+          <b>{r.n} revenge trades</b> cost you <b className="bad">{fmtUsd(-tilt.excessLoss)}</b> more than if you had
+          traded them like the rest.
         </p>
       ) : (
         <p className="tilt-headline">
-          Tes {r.n} trades ouverts juste après une perte ne font pas pire que les autres : pas de tilt visible.
+          Your {r.n} trades opened right after a loss do no worse than the others: no visible tilt.
         </p>
       )}
       <div className="tilt-compare">
-        <TiltColumn title="Après une perte" g={r} tone={worse ? "bad" : undefined} />
-        <TiltColumn title="Tes autres trades" g={n} />
+        <TiltColumn title="After a loss" g={r} tone={worse ? "bad" : undefined} />
+        <TiltColumn title="Your other trades" g={n} />
       </div>
       {tilt.afterLiquidation.n >= 3 && (
         <p className="sentence">
-          Juste après une <b>liquidation</b> : {tilt.afterLiquidation.n} trades, {fmtPct(tilt.afterLiquidation.winRate)}{" "}
-          gagnants, {fmtUsd(tilt.afterLiquidation.avgNet, true)} en moyenne.
+          Right after a <b>liquidation</b>: {tilt.afterLiquidation.n} trades, {fmtPct(tilt.afterLiquidation.winRate)}{" "}
+          winners, {fmtUsd(tilt.afterLiquidation.avgNet, true)} on average.
         </p>
       )}
       {tilt.leverageRatio != null && tilt.leverageRatio > 1.15 && (
         <p className="sentence">
-          Et tu montes ton levier : ×{tilt.leverageRatio.toFixed(1).replace(".", ",")} par rapport au trade perdant
-          (médiane).
+          And you size up: {tilt.leverageRatio.toFixed(1)}× the leverage of the losing trade (median).
         </p>
       )}
       <p className="muted small">
-        Solidité statistique : <b>{tilt.strength}</b>
-        {tilt.strength !== "nette" && " — la tendance existe mais les montants varient beaucoup d'un trade à l'autre"}.
+        Statistical strength: <b>{tilt.strength}</b>
+        {tilt.strength !== "strong" && " — the trend is there, but amounts vary a lot from one trade to the next"}.
       </p>
     </div>
   );
@@ -589,7 +586,7 @@ function TiltColumn({ title, g, tone }: { title: string; g: TiltReport["normal"]
       <span className="kpi-label">{title}</span>
       <span className={`kpi-value ${g.avgNet >= 0 ? "good" : "bad"}`}>{fmtUsd(g.avgNet, true)}</span>
       <span className="kpi-sub">
-        net / trade · {g.n} trades · {fmtPct(g.winRate)} gagnants · ×{g.avgLeverage.toFixed(0)} moyen
+        net / trade · {g.n} trades · {fmtPct(g.winRate)} winners · {g.avgLeverage.toFixed(0)}× avg
       </span>
     </div>
   );
@@ -598,13 +595,13 @@ function TiltColumn({ title, g, tone }: { title: string; g: TiltReport["normal"]
 function RulesCard({ rules, total }: { rules: RuleResult[]; total: number }) {
   return (
     <div className="card rules">
-      <h3>Tes règles d'or</h3>
+      <h3>Your golden rules</h3>
       <p className="muted small">
-        Les règles qui t'auraient fait gagner le plus, calculées sur tes {total} trades. Chacune est aussi vérifiée sur
-        tes 30 % de trades les plus récents, pour ne garder que celles qui tiennent encore.
+        The rules that would have made you the most money, computed on your {total} trades. Each one is also checked
+        on your most recent 30% of trades, to keep only the ones that still hold.
       </p>
       {rules.length === 0 ? (
-        <p className="muted">Aucune règle simple n'aurait clairement amélioré ton résultat. Bon signe.</p>
+        <p className="muted">No simple rule would have clearly improved your result. Good sign.</p>
       ) : (
         <ol className="rule-list">
           {rules.map((r) => (
@@ -612,15 +609,15 @@ function RulesCard({ rules, total }: { rules: RuleResult[]; total: number }) {
               <b>{r.label}</b>
               <span className="good">+{fmtUsd(r.saved)}</span>
               <span className="muted small">
-                {r.broken} trades concernés · dont +{fmtUsd(r.recentSaved)} sur tes trades récents
+                {r.broken} trades affected · +{fmtUsd(r.recentSaved)} of it on your recent trades
               </span>
             </li>
           ))}
         </ol>
       )}
       <p className="muted small">
-        Estimation : on retire les trades qui enfreignent la règle, en supposant qu'ils n'ont pas influencé les autres.
-        Le simulateur ci-dessous te prévient si ton prochain trade en enfreint une.
+        Estimate: we remove the trades that break the rule, assuming they did not influence the others. The simulator
+        below warns you when your next trade breaks one.
       </p>
     </div>
   );
@@ -631,7 +628,7 @@ function RulesCard({ rules, total }: { rules: RuleResult[]; total: number }) {
 function OpenPositions({ positions, trades }: { positions: OpenPosition[]; trades: Trade[] }) {
   return (
     <section className="card">
-      <h3>Tes positions ouvertes maintenant</h3>
+      <h3>Your open positions right now</h3>
       <div className="positions">
         {positions.map((p) => {
           const r = estimateRisk(trades, { leverage: p.leverage, asset: p.asset, side: p.side });
@@ -641,23 +638,23 @@ function OpenPositions({ positions, trades }: { positions: OpenPosition[]; trade
             <div key={p.key} className={`position ${level}`}>
               <div className="position-head">
                 <b>
-                  {p.side === "long" ? "Long" : "Short"} {p.asset} ×{p.leverage.toFixed(1)}
+                  {p.side === "long" ? "Long" : "Short"} {p.asset} {p.leverage.toFixed(1)}×
                 </b>
-                <span className={p.pnlAfterFees >= 0 ? "good" : "bad"}>{fmtUsd(p.pnlAfterFees, true)} après frais</span>
+                <span className={p.pnlAfterFees >= 0 ? "good" : "bad"}>{fmtUsd(p.pnlAfterFees, true)} after fees</span>
               </div>
               <p className="muted small">
-                Taille {fmtUsd(p.sizeUsd)} · marge {fmtUsd(p.collateralUsd)} · entrée {fmtPrice(p.entryPrice)} · prix
-                actuel {fmtPrice(p.markPrice)}
+                Size {fmtUsd(p.sizeUsd)} · collateral {fmtUsd(p.collateralUsd)} · entry {fmtPrice(p.entryPrice)} · mark
+                price {fmtPrice(p.markPrice)}
               </p>
               <p>
-                Liquidation à <b>{fmtPrice(p.liquidationPrice)}</b> : encore{" "}
-                <b className={p.distanceToLiquidation < 0.03 ? "bad" : ""}>{fmtPct1(p.distanceToLiquidation)}</b> de
-                mouvement contre toi.
+                Liquidation at <b>{fmtPrice(p.liquidationPrice)}</b>: a{" "}
+                <b className={p.distanceToLiquidation < 0.03 ? "bad" : ""}>{fmtPct1(p.distanceToLiquidation)}</b> move
+                against you away.
               </p>
               <p className="sentence">
                 {liq.n === 0
-                  ? `Tu n'as jamais clôturé de trade autour de ×${p.leverage.toFixed(0)} : aucun historique pour juger.`
-                  : `Sur tes ${liq.n} trades similaires (${r.filters.join(", ")}), tu as été liquidé ${liq.k} fois. Risque estimé ≈ ${fmtPct(liq.smoothed)}.`}
+                  ? `You never closed a trade around ${p.leverage.toFixed(0)}×: no history to judge from.`
+                  : `On your ${liq.n} similar trades (${r.filters.join(", ")}), you were liquidated ${liq.k} time(s). Estimated risk ≈ ${fmtPct(liq.smoothed)}.`}
               </p>
             </div>
           );
@@ -667,7 +664,7 @@ function OpenPositions({ positions, trades }: { positions: OpenPosition[]; trade
   );
 }
 
-const fmtPct1 = (x: number) => `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
+const fmtPct1 = (x: number) => `${(x * 100).toLocaleString("en-US", { maximumFractionDigits: 1 })}%`;
 
 // ---------------------------------------------------------------- simulator
 
@@ -679,7 +676,7 @@ function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: Rule
   const r = useMemo(() => estimateRisk(trades, { leverage: lev, asset, side }), [trades, lev, asset, side]);
   const liq = r.liquidation;
   const level = liq.smoothed >= 0.25 ? "bad" : liq.smoothed >= 0.1 ? "warn" : "good";
-  // "Now" for the hour and revenge rules. For the demo, the last close is old: the revenge rule simply won't fire.
+  // "Now" for the hour and revenge rules. On an old history the last close is old: the revenge rule simply won't fire.
   const now = Math.floor(Date.now() / 1000);
   const broken = violations(rules, {
     leverage: lev,
@@ -690,12 +687,12 @@ function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: Rule
 
   return (
     <section className="card simulator">
-      <h3>Avant ton prochain trade</h3>
+      <h3>Before your next trade</h3>
       {broken.length > 0 && (
         <div className="rule-alert">
           {broken.map((r) => (
             <p key={r.label}>
-              <b>⚠ Ce trade enfreint ta règle « {r.label} ».</b> Sur ton historique, la respecter t'aurait épargné{" "}
+              <b>⚠ This trade breaks your rule “{r.label}”.</b> On your history, following it would have saved you{" "}
               <b>{fmtUsd(r.saved)}</b> ({r.broken} trades).
             </p>
           ))}
@@ -704,7 +701,7 @@ function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: Rule
       <div className="sim-grid">
         <div className="sim-inputs">
           <label>
-            Actif
+            Asset
             <div className="seg">
               {TRADABLE.map((a) => (
                 <button key={a} className={a === asset ? "on" : ""} onClick={() => setAsset(a)}>
@@ -714,7 +711,7 @@ function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: Rule
             </div>
           </label>
           <label>
-            Sens
+            Side
             <div className="seg">
               <button className={side === "long" ? "on" : ""} onClick={() => setSide("long")}>
                 Long
@@ -725,13 +722,13 @@ function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: Rule
             </div>
           </label>
           <label>
-            Levier <b className="lev">×{lev}</b>
+            Leverage <b className="lev">{lev}×</b>
             <input type="range" min={1.1} max={100} step={0.1} value={lev}
               onChange={(e) => setLev(Math.round(Number(e.target.value) * 10) / 10)} />
             <div className="ticks">
               {[2, 5, 10, 20, 50, 100].map((v) => (
                 <button key={v} className="link" onClick={() => setLev(v)}>
-                  ×{v}
+                  {v}×
                 </button>
               ))}
             </div>
@@ -742,43 +739,43 @@ function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: Rule
             <div className="verdict">
               <p className="big muted">?</p>
               <p>
-                Tu n'as jamais tradé autour de ×{lev} (×{r.range[0].toFixed(1)}–×{r.range[1].toFixed(1)}). Pas d'historique
-                personnel pour estimer ce risque : tu entres en terrain inconnu.
+                You never traded around {lev}× ({r.range[0].toFixed(1)}×–{r.range[1].toFixed(1)}×). No personal history to
+                estimate this risk: you are entering unknown territory.
               </p>
               <p className="muted small">
-                Pour info, un mouvement d'environ {fmtPct(r.adverseMoveToLiquidation)} contre toi efface ta marge à ce
-                levier (hors frais).
+                For reference, a move of about {fmtPct(r.adverseMoveToLiquidation)} against you wipes out your collateral
+                at this leverage (before fees).
               </p>
             </div>
           ) : (
             <div className="verdict">
-              <p className="muted small">Probabilité estimée de liquidation, d'après ton historique</p>
+              <p className="muted small">Estimated liquidation probability, from your history</p>
               <p className={`big ${level}`}>≈ {fmtPct(liq.smoothed)}</p>
               <p className="sentence">
-                Sur tes <b>{liq.n}</b> trades similaires ({r.filters.join(", ")}), tu as été liquidé{" "}
-                <b>{liq.k} fois</b>
-                {liq.raw != null && ` (${fmtPct(liq.raw)})`}. Intervalle de confiance à 95 % :{" "}
-                {fmtPct(liq.low)} – {fmtPct(liq.high)}. Ces trades duraient en général{" "}
+                On your <b>{liq.n}</b> similar trades ({r.filters.join(", ")}), you were liquidated{" "}
+                <b>{liq.k} time(s)</b>
+                {liq.raw != null && ` (${fmtPct(liq.raw)})`}. 95% confidence interval:{" "}
+                {fmtPct(liq.low)} – {fmtPct(liq.high)}. These trades usually lasted{" "}
                 {fmtDuration(r.medianDurationSec)}.
               </p>
               <div className="sim-stats">
                 <span>
-                  <b>{fmtPct(r.win.raw ?? 0)}</b> gagnants
+                  <b>{fmtPct(r.win.raw ?? 0)}</b> winners
                 </span>
                 <span>
                   <b className={(r.avgNet ?? 0) >= 0 ? "good" : "bad"}>{fmtUsd(r.avgNet ?? 0, true)}</b> net / trade
                 </span>
                 <span>
-                  <b>{fmtUsd(r.avgFees ?? 0)}</b> frais / trade
+                  <b>{fmtUsd(r.avgFees ?? 0)}</b> fees / trade
                 </span>
                 <span>
-                  <b>{fmtDuration(r.medianDurationSec)}</b> durée médiane
+                  <b>{fmtDuration(r.medianDurationSec)}</b> median duration
                 </span>
               </div>
               <p className="muted small">
-                Fiabilité : <b>{r.confidence}</b> ({liq.n} trades). Estimation lissée vers ton taux global de liquidation
-                pour ne pas sur-réagir aux petits échantillons. À ×{lev}, un mouvement d'environ{" "}
-                {fmtPct(r.adverseMoveToLiquidation)} contre toi efface ta marge (hors frais).
+                Reliability: <b>{r.confidence}</b> ({liq.n} trades). The estimate is pulled towards your overall
+                liquidation rate so small samples don't overreact. At {lev}×, a move of about{" "}
+                {fmtPct(r.adverseMoveToLiquidation)} against you wipes out your collateral (before fees).
               </p>
             </div>
           )}
@@ -801,21 +798,21 @@ function TradeTable({ trades }: { trades: Trade[] }) {
   const rows = all ? trades : trades.slice(0, 25);
   return (
     <section className="card">
-      <h3>Historique ({trades.length} trades)</h3>
+      <h3>History ({trades.length} trades)</h3>
       <div className="table-wrap">
         <table className="trades">
           <thead>
             <tr>
-              <th>Ouverture</th>
-              <th>Actif</th>
-              <th>Sens</th>
-              <th className="num">Levier</th>
-              <th className="num">Taille</th>
-              <th className="num">Entrée → sortie</th>
-              <th className="num">Durée</th>
-              <th className="num">PnL brut</th>
-              <th className="num">Frais</th>
-              <th className="num">PnL net</th>
+              <th>Opened</th>
+              <th>Asset</th>
+              <th>Side</th>
+              <th className="num">Leverage</th>
+              <th className="num">Size</th>
+              <th className="num">Entry → exit</th>
+              <th className="num">Duration</th>
+              <th className="num">Gross PnL</th>
+              <th className="num">Fees</th>
+              <th className="num">Net PnL</th>
               <th></th>
             </tr>
           </thead>
@@ -825,20 +822,20 @@ function TradeTable({ trades }: { trades: Trade[] }) {
                 <td>{fmtDateTime(t.openTime)}</td>
                 <td>{t.asset}</td>
                 <td className={t.side === "long" ? "good" : "bad"}>{t.side === "long" ? "Long" : "Short"}</td>
-                <td className="num">×{t.leverage.toFixed(1)}</td>
+                <td className="num">{t.leverage.toFixed(1)}×</td>
                 <td className="num">{fmtUsd(t.maxSizeUsd)}</td>
                 <td className="num">
                   {fmtPrice(t.entryPrice)} → {t.exitPrice == null ? "—" : fmtPrice(t.exitPrice)}
                 </td>
                 <td className="num">{fmtDuration(t.durationSec)}</td>
                 <td className="num">{fmtUsd(t.grossPnl, true)}</td>
-                <td className="num muted" title={`ouv./ferm. ${fmtUsd(t.tradingFees)} · borrow ${fmtUsd(t.borrowFees)} · liquidation ${fmtUsd(t.liquidationFees)}`}>
+                <td className="num muted" title={`open/close ${fmtUsd(t.tradingFees)} · borrow ${fmtUsd(t.borrowFees)} · liquidation ${fmtUsd(t.liquidationFees)}`}>
                   {fmtUsd(t.totalFees)}
                 </td>
                 <td className={`num ${t.netPnl >= 0 ? "good" : "bad"}`}>{fmtUsd(t.netPnl, true)}</td>
                 <td>
-                  {t.status === "liquidated" && <span className="pill bad">liquidé</span>}
-                  <a className="tx" href={`https://solscan.io/tx/${t.signatures[t.signatures.length - 1]}`} target="_blank" rel="noreferrer" title="Voir la transaction">
+                  {t.status === "liquidated" && <span className="pill bad">liquidated</span>}
+                  <a className="tx" href={`https://solscan.io/tx/${t.signatures[t.signatures.length - 1]}`} target="_blank" rel="noreferrer" title="View transaction">
                     ↗
                   </a>
                 </td>
@@ -849,11 +846,11 @@ function TradeTable({ trades }: { trades: Trade[] }) {
       </div>
       {trades.length > 25 && (
         <button className="link" onClick={() => setAll(!all)}>
-          {all ? "Afficher moins" : `Afficher les ${trades.length} trades`}
+          {all ? "Show less" : `Show all ${trades.length} trades`}
         </button>
       )}
     </section>
   );
 }
 
-const fmtPrice = (p: number) => p.toLocaleString("fr-FR", { maximumFractionDigits: p < 10 ? 4 : 2 });
+const fmtPrice = (p: number) => p.toLocaleString("en-US", { maximumFractionDigits: p < 10 ? 4 : 2 });
