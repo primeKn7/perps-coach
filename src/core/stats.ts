@@ -37,6 +37,17 @@ export interface GroupRow {
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
+/** Welch t-statistic for the difference of two means (a − b). 0 when either sample is too small. */
+export function welchT(a: number[], b: number[]): number {
+  if (a.length < 2 || b.length < 2) return 0;
+  const mean = (xs: number[]) => sum(xs) / xs.length;
+  const variance = (xs: number[], m: number) => sum(xs.map((x) => (x - m) ** 2)) / (xs.length - 1);
+  const ma = mean(a);
+  const mb = mean(b);
+  const se = Math.sqrt(variance(a, ma) / a.length + variance(b, mb) / b.length);
+  return se > 0 ? (ma - mb) / se : 0;
+}
+
 export function median(xs: number[]): number | null {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
@@ -160,12 +171,19 @@ export function fmtDuration(sec: number | null): string {
   return `${(sec / 86400).toFixed(1).replace(".", ",")} j`;
 }
 
-/** Worst and best groups with enough trades to mean something. */
-function extremes(rows: GroupRow[]) {
+/**
+ * Worst and best groups with enough trades to mean something. With 6 hour blocks or several assets there is always
+ * a "worst" one by pure chance, so the worst group must also differ clearly from the rest (|Welch t| ≥ 2).
+ */
+function extremes(rows: GroupRow[], trades: Trade[], keyOf: (t: Trade) => string) {
   const ok = rows.filter((r) => r.n >= MIN_SAMPLE);
   if (ok.length < 2) return null;
   const sorted = [...ok].sort((a, b) => a.avgNet - b.avgNet);
-  return { worst: sorted[0], best: sorted[sorted.length - 1] };
+  const worst = sorted[0];
+  const inWorst = trades.filter((t) => keyOf(t) === worst.key).map((t) => t.netPnl);
+  const rest = trades.filter((t) => keyOf(t) !== worst.key).map((t) => t.netPnl);
+  if (Math.abs(welchT(inWorst, rest)) < 2) return null;
+  return { worst, best: sorted[sorted.length - 1] };
 }
 
 export function insights(trades: Trade[]): Insight[] {
@@ -220,7 +238,7 @@ export function insights(trades: Trade[]): Insight[] {
   }
 
   // Leverage.
-  const lev = extremes(b.leverage);
+  const lev = extremes(b.leverage, trades, (t) => leverageBucket(t.leverage));
   if (lev && lev.worst.avgNet < 0 && lev.worst.key !== lev.best.key) {
     out.push({
       level: "bad",
@@ -243,7 +261,7 @@ export function insights(trades: Trade[]): Insight[] {
   }
 
   // Asset, hour, side.
-  const asset = extremes(b.asset);
+  const asset = extremes(b.asset, trades, (t) => t.asset);
   if (asset && asset.worst.avgNet < 0) {
     out.push({
       level: "warn",
@@ -251,7 +269,7 @@ export function insights(trades: Trade[]): Insight[] {
       detail: `${asset.worst.n} trades, ${fmtUsd(asset.worst.netPnl, true)} au total (${fmtPct(asset.worst.winRate)} gagnants). Meilleur : ${asset.best.key} (${fmtUsd(asset.best.netPnl, true)}).`,
     });
   }
-  const hour = extremes(b.hour);
+  const hour = extremes(b.hour, trades, hourBucket);
   if (hour && hour.worst.avgNet < 0) {
     out.push({
       level: "warn",
@@ -259,7 +277,7 @@ export function insights(trades: Trade[]): Insight[] {
       detail: `${hour.worst.n} trades ouverts sur ce créneau, ${fmtUsd(hour.worst.avgNet, true)} en moyenne. Ton meilleur créneau : ${hour.best.key} (${fmtUsd(hour.best.avgNet, true)} par trade). Heure locale de ton navigateur.`,
     });
   }
-  const side = extremes(b.side);
+  const side = extremes(b.side, trades, (t) => (t.side === "long" ? "Long" : "Short"));
   if (side && side.worst.avgNet < 0 && side.best.avgNet > 0) {
     out.push({
       level: "info",

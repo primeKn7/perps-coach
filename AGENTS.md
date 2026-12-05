@@ -18,6 +18,8 @@ Projet hackathon Solana (Perps & Prediction Markets, deadline 8 déc. 2026 16h E
 - `src/core/trades.ts` — events → trades (PnL brut, frais trading/borrow/liquidation, net).
 - `src/core/stats.ts` — ventilations, insights (texte FR), formatters.
 - `src/core/risk.ts` — estimation du risque (Wilson + lissage bayésien vers le taux global).
+- `src/core/tilt.ts` — trading de revanche : trades ouverts < 15 min après une perte vs les autres (écart, coût en excès, t de Welch).
+- `src/core/rules.ts` — règles d'or : contrefactuel « sans les trades qui enfreignent la règle », validé sur les 30 % de trades récents ; violations d'un trade prévu.
 - `src/core/csv.ts` — exports Koinly / CoinTracker / brut.
 - `src/data.ts` — réglages (source `api` | `rpc`), cache localStorage du mode RPC, chargement démo.
 - `src/App.tsx`, `src/styles.css` — UI.

@@ -1,6 +1,6 @@
 // Personal pre-trade risk, estimated from the trader's own closed trades only.
 import { median } from "./stats";
-import type { Trade } from "./trades";
+import { analysableTrades, type Trade } from "./trades";
 
 export interface PlannedTrade {
   leverage: number;
@@ -64,7 +64,7 @@ export function rate(k: number, n: number, prior: number): RateEstimate {
 }
 
 export function estimateRisk(trades: Trade[], plan: PlannedTrade): RiskEstimate {
-  const closed = trades.filter((t) => t.status !== "open" && t.leverage > 0);
+  const closed = analysableTrades(trades);
   const range: [number, number] = [plan.leverage / 1.5, plan.leverage * 1.5];
   let similar = closed.filter((t) => t.leverage >= range[0] && t.leverage <= range[1]);
   const filters = [`levier ×${range[0].toFixed(1)}–×${range[1].toFixed(1)}`];

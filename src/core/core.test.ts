@@ -128,7 +128,7 @@ describe("stats, risk and export", () => {
 
   it("estimates liquidation risk from similar trades", () => {
     const mk = (lev: number, liquidated: boolean): Trade =>
-      ({ ...closed[0], leverage: lev, status: liquidated ? "liquidated" : "closed", netPnl: liquidated ? -10 : 1 }) as Trade;
+      ({ ...closed[0], partial: false, leverage: lev, status: liquidated ? "liquidated" : "closed", netPnl: liquidated ? -10 : 1 }) as Trade;
     const trades = [
       ...Array.from({ length: 40 }, (_, i) => mk(20, i < 11)),
       ...Array.from({ length: 40 }, () => mk(3, false)),

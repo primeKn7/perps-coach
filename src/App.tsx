@@ -1,7 +1,9 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Progress } from "./core/fetchHistory";
 import { isValidAddress, TRADABLE } from "./core/jupiter";
-import { closedTrades, type Trade } from "./core/trades";
+import { analysableTrades, closedTrades, type Trade } from "./core/trades";
+import { tiltReport, type TiltReport } from "./core/tilt";
+import { bestRules, violations, type RuleResult } from "./core/rules";
 import type { OpenPosition } from "./core/jupApi";
 import {
   breakdowns,
@@ -23,9 +25,36 @@ type View = { kind: "home"; error?: string } | { kind: "loading"; progress: Prog
 export default function App() {
   const [view, setView] = useState<View>({ kind: "home" });
   const [settings, setSettings] = useState<Settings>(loadSettings);
+  const [showSettings, setShowSettings] = useState(false);
   const abort = useRef<AbortController | null>(null);
 
-  async function analyze(wallet: string) {
+  // A report has its own URL (?wallet=…), so it can be bookmarked or shared. ?demo opens the offline snapshot
+  // (backup for presentations without network); it is not linked anywhere in the interface.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const w = q.get("wallet");
+    if (w && isValidAddress(w)) analyze(w);
+    else if (q.has("demo")) demo();
+    const onPop = () => {
+      const w2 = new URLSearchParams(window.location.search).get("wallet");
+      if (w2 && isValidAddress(w2)) analyze(w2, false);
+      else setView({ kind: "home" });
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function goHome() {
+    abort.current?.abort();
+    if (window.location.search) window.history.pushState(null, "", window.location.pathname);
+    setView({ kind: "home" });
+  }
+
+  async function analyze(wallet: string, push = true) {
+    if (push && new URLSearchParams(window.location.search).get("wallet") !== wallet) {
+      window.history.pushState(null, "", `${window.location.pathname}?wallet=${wallet}`);
+    }
     abort.current?.abort();
     const ctrl = new AbortController();
     abort.current = ctrl;
@@ -34,11 +63,11 @@ export default function App() {
       const data = await loadWallet(wallet, settings, (p) => setView({ kind: "loading", progress: p }), ctrl.signal);
       setView({ kind: "report", data });
     } catch (e) {
-      if (ctrl.signal.aborted) return setView({ kind: "home" });
+      if (ctrl.signal.aborted) return;
       const hint =
         settings.source === "rpc"
-          ? "Essaie avec ton propre RPC (réglages)."
-          : "L'API Jupiter ne répond pas : réessaie, ou passe en mode on-chain (réglages).";
+          ? "Essaie avec ton propre RPC (lien « Vérifier on-chain » en bas de page)."
+          : "L'API Jupiter ne répond pas : réessaie, ou passe en mode on-chain (lien « Vérifier on-chain » en bas de page).";
       setView({ kind: "home", error: `Échec de la récupération : ${(e as Error).message}. ${hint}` });
     }
   }
@@ -55,54 +84,120 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <button className="brand" onClick={() => setView({ kind: "home" })}>
+        <button className="brand" onClick={goHome}>
           <span className="logo">◢</span> Perps Coach
         </button>
         <span className="tag">Jupiter Perps · lecture seule</span>
       </header>
       {view.kind === "home" && (
-        <Home
-          error={view.error}
-          settings={settings}
-          onSettings={(s) => {
-            setSettings(s);
-            saveSettings(s);
-          }}
-          onAnalyze={analyze}
-          onDemo={demo}
-        />
+        <Home error={view.error} onAnalyze={analyze} />
       )}
       {view.kind === "loading" && (
         <Loading
           progress={view.progress}
           publicRpc={settings.source === "rpc" && !settings.rpcUrl}
-          onCancel={() => {
-            abort.current?.abort();
-            setView({ kind: "home" });
-          }}
+          onCancel={goHome}
         />
       )}
-      {view.kind === "report" && <Report data={view.data} onBack={() => setView({ kind: "home" })} />}
+      {view.kind === "report" && <Report data={view.data} onBack={goHome} />}
       <footer className="footer">
-        Outil d'analyse en lecture seule : aucune connexion de wallet, aucune signature. Les estimations viennent de ton
-        propre historique et ne sont pas des conseils financiers. Données : API publique Jupiter Perps, ou événements
-        on-chain du programme Jupiter Perps en mode vérification. Chaque trade renvoie vers sa transaction sur Solscan.
+        {showSettings && (
+          <DataSettings
+            settings={settings}
+            onSettings={(s) => {
+              setSettings(s);
+              saveSettings(s);
+            }}
+            onClose={() => setShowSettings(false)}
+          />
+        )}
+        <p>
+          Outil d'analyse en lecture seule : aucune connexion de wallet, aucune signature. Les estimations viennent de ton
+          propre historique et ne sont pas des conseils financiers. Données :{" "}
+          {settings.source === "rpc" ? "événements on-chain du programme Jupiter Perps" : "API publique Jupiter Perps"}.
+          Chaque trade renvoie vers sa transaction sur Solscan.{" "}
+          <button className="link" onClick={() => setShowSettings(!showSettings)}>
+            {settings.source === "rpc" ? "Mode on-chain actif · modifier" : "Vérifier on-chain"}
+          </button>
+        </p>
       </footer>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- data source (footer)
+
+/** Where the data comes from. Hidden in the footer: the Jupiter API is right for almost everyone. */
+function DataSettings(props: { settings: Settings; onSettings: (s: Settings) => void; onClose: () => void }) {
+  return (
+    <div className="settings card">
+        <div className="settings-head">
+          <b>Vérifier on-chain</b>
+          <button className="link" onClick={props.onClose}>
+            Fermer
+          </button>
+        </div>
+      <label>
+        Source des données
+        <div className="seg">
+          <button
+            type="button"
+            className={props.settings.source === "api" ? "on" : ""}
+            onClick={() => props.onSettings({ ...props.settings, source: "api" })}
+          >
+            API Jupiter (rapide)
+          </button>
+          <button
+            type="button"
+            className={props.settings.source === "rpc" ? "on" : ""}
+            onClick={() => props.onSettings({ ...props.settings, source: "rpc" })}
+          >
+            On-chain (vérification)
+          </button>
+        </div>
+      </label>
+      <p className="hint">
+        L'API publique de Jupiter renvoie tout l'historique en quelques secondes. Le mode on-chain décode nous-mêmes
+        les événements du programme Jupiter Perps via un RPC Solana : plus lent, mais sans tiers de confiance.
+      </p>
+      {props.settings.source === "rpc" && (
+        <>
+      <label>
+        URL RPC Solana (optionnel)
+        <input
+          value={props.settings.rpcUrl}
+          onChange={(e) => props.onSettings({ ...props.settings, rpcUrl: e.target.value.trim() })}
+          placeholder="https://mainnet.helius-rpc.com/?api-key=…"
+          spellCheck={false}
+        />
+      </label>
+      <p className="hint">
+        Le RPC public de Solana est très lent (~1 transaction/s). Une clé gratuite Helius, QuickNode ou Triton rend
+        l'analyse 10 à 50× plus rapide. Elle reste dans ton navigateur.
+      </p>
+      <label>
+        Transactions analysées (les plus récentes)
+        <select
+          value={props.settings.maxTransactions}
+          onChange={(e) => props.onSettings({ ...props.settings, maxTransactions: Number(e.target.value) })}
+        >
+          {[300, 1500, 5000, 20000].map((n) => (
+            <option key={n} value={n}>
+              {n.toLocaleString("fr-FR")}
+            </option>
+          ))}
+        </select>
+      </label>
+        </>
+      )}
     </div>
   );
 }
 
 // ---------------------------------------------------------------- home
 
-function Home(props: {
-  error?: string;
-  settings: Settings;
-  onSettings: (s: Settings) => void;
-  onAnalyze: (wallet: string) => void;
-  onDemo: () => void;
-}) {
+function Home(props: { error?: string; onAnalyze: (wallet: string) => void }) {
   const [wallet, setWallet] = useState("");
-  const [open, setOpen] = useState(false);
   const valid = isValidAddress(wallet);
   return (
     <main className="home">
@@ -112,9 +207,9 @@ function Home(props: {
         <em>sans te mentir.</em>
       </h1>
       <p className="lead">
-        Colle une adresse de wallet. On reconstruit chaque position ouverte, fermée ou liquidée, avec le vrai PnL net
-        après tous les frais, on repère tes mauvaises habitudes, et on estime ton risque <b>personnel</b> avant ton
-        prochain trade.
+        Colle ton adresse de wallet. Perps Coach reconstruit chaque position ouverte, fermée ou liquidée, calcule ton vrai
+        PnL après tous les frais, détecte quand tu trades <b>sous le coup d'une perte</b>, et te donne des règles
+        personnelles, chiffrées en dollars sur ton propre historique.
       </p>
       <form
         className="search"
@@ -136,83 +231,22 @@ function Home(props: {
       </form>
       {wallet && !valid && <p className="hint bad">Adresse Solana invalide.</p>}
       {props.error && <p className="hint bad">{props.error}</p>}
-      <div className="home-actions">
-        <button className="ghost" onClick={props.onDemo}>
-          Voir un exemple →
-        </button>
-        <button className="link" onClick={() => setOpen(!open)}>
-          {open ? "Masquer les réglages" : "Réglages"}
-        </button>
-      </div>
-      {open && (
-        <div className="settings card">
-          <label>
-            Source des données
-            <div className="seg">
-              <button
-                type="button"
-                className={props.settings.source === "api" ? "on" : ""}
-                onClick={() => props.onSettings({ ...props.settings, source: "api" })}
-              >
-                API Jupiter (rapide)
-              </button>
-              <button
-                type="button"
-                className={props.settings.source === "rpc" ? "on" : ""}
-                onClick={() => props.onSettings({ ...props.settings, source: "rpc" })}
-              >
-                On-chain (vérification)
-              </button>
-            </div>
-          </label>
-          <p className="hint">
-            L'API publique de Jupiter renvoie tout l'historique en quelques secondes. Le mode on-chain décode nous-mêmes
-            les événements du programme Jupiter Perps via un RPC Solana : plus lent, mais sans tiers de confiance.
-          </p>
-          {props.settings.source === "rpc" && (
-            <>
-          <label>
-            URL RPC Solana (optionnel)
-            <input
-              value={props.settings.rpcUrl}
-              onChange={(e) => props.onSettings({ ...props.settings, rpcUrl: e.target.value.trim() })}
-              placeholder="https://mainnet.helius-rpc.com/?api-key=…"
-              spellCheck={false}
-            />
-          </label>
-          <p className="hint">
-            Le RPC public de Solana est très lent (~1 transaction/s). Une clé gratuite Helius, QuickNode ou Triton rend
-            l'analyse 10 à 50× plus rapide. Elle reste dans ton navigateur.
-          </p>
-          <label>
-            Transactions analysées (les plus récentes)
-            <select
-              value={props.settings.maxTransactions}
-              onChange={(e) => props.onSettings({ ...props.settings, maxTransactions: Number(e.target.value) })}
-            >
-              {[300, 1500, 5000, 20000].map((n) => (
-                <option key={n} value={n}>
-                  {n.toLocaleString("fr-FR")}
-                </option>
-              ))}
-            </select>
-          </label>
-            </>
-          )}
-        </div>
-      )}
       <div className="how">
         <div>
-          <b>1. Reconstruction</b>
-          <span>Chaque ouverture, réduction, fermeture et liquidation, avec le lien vers sa transaction on-chain.</span>
+          <b>Ton vrai résultat</b>
+          <span>Frais d'ouverture, intérêts d'emprunt horaires, liquidations : tout est déduit, chaque trade est vérifiable sur Solscan.</span>
         </div>
         <div>
-          <b>2. Vrais frais</b>
-          <span>Ouverture/fermeture, intérêts d'emprunt horaires, frais de liquidation : tout est déduit.</span>
+          <b>Ton tilt, chiffré</b>
+          <span>Les trades ouverts juste après une perte, comparés aux autres : combien la revanche t'a coûté.</span>
         </div>
         <div>
-          <b>3. Ton risque</b>
-          <span>« Sur tes trades à ce levier, tu as été liquidé X fois sur N. » Ton historique, pas une moyenne.</span>
+          <b>Tes règles d'or</b>
+          <span>« Jamais au-dessus de ×20 » : ce que chaque règle t'aurait rapporté, vérifié sur tes trades récents.</span>
+        </div>
+        <div>
+          <b>Avant de cliquer</b>
+          <span>Ton risque de liquidation d'après tes trades similaires, et une alerte si le trade enfreint tes règles.</span>
         </div>
       </div>
     </main>
@@ -236,8 +270,8 @@ function Loading({ progress, publicRpc, onCancel }: { progress: Progress | null;
       </div>
       {publicRpc && progress?.phase === "transactions" && progress.total > 200 && (
         <p className="hint">
-          RPC public : environ {Math.ceil((progress.total - progress.done) / 60)} min restantes. Ajoute ton propre RPC dans
-          les réglages pour aller beaucoup plus vite. Les transactions déjà lues sont gardées en cache.
+          RPC public : environ {Math.ceil((progress.total - progress.done) / 60)} min restantes. Ajoute ton propre RPC (lien
+          « Vérifier on-chain » en bas de page) pour aller beaucoup plus vite. Les transactions déjà lues sont gardées en cache.
         </p>
       )}
       <button className="ghost" onClick={onCancel}>
@@ -253,8 +287,16 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
   const all = data.trades;
   const closed = useMemo(() => closedTrades(all), [all]);
   const s = useMemo(() => summarize(closed), [closed]);
-  const b = useMemo(() => breakdowns(closed), [closed]);
-  const tips = useMemo(() => insights(closed), [closed]);
+  // Habits, risk and rules only use trades whose whole life is in the history (no partial ones).
+  const usable = useMemo(() => analysableTrades(all), [all]);
+  const b = useMemo(() => breakdowns(usable), [usable]);
+  const tips = useMemo(() => insights(usable), [usable]);
+  const tilt = useMemo(() => tiltReport(usable), [usable]);
+  const rules = useMemo(() => bestRules(usable), [usable]);
+  const lastClosed = useMemo(
+    () => [...usable].sort((a, b) => (b.closeTime ?? 0) - (a.closeTime ?? 0))[0],
+    [usable],
+  );
   const openCount = all.length - closed.length;
   const partial = closed.filter((t) => t.partial).length;
   const short = `${data.wallet.slice(0, 4)}…${data.wallet.slice(-4)}`;
@@ -282,7 +324,6 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
         <div>
           <h2>
             Wallet <code title={data.wallet}>{short}</code>
-            {data.source === "demo" && <span className="pill">exemple</span>}
           </h2>
           <p className="muted">
             {s.trades} trades clôturés du {fmtDate(s.firstTrade)} au {fmtDate(s.lastTrade)}
@@ -291,8 +332,8 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
           </p>
           {data.truncated && (
             <p className="hint warn">
-              Historique tronqué : seules les transactions les plus récentes ont été lues. Augmente la limite dans les
-              réglages pour remonter plus loin.
+              Historique tronqué : seules les transactions les plus récentes ont été lues. Augmente la limite (lien
+              « Vérifier on-chain » en bas de page) pour remonter plus loin.
             </p>
           )}
         </div>
@@ -306,6 +347,7 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
           <button className="ghost" onClick={() => download(`trades-${short}.csv`, rawCsv(all))}>
             CSV complet
           </button>
+          <ShareButton />
           <button className="link" onClick={onBack}>
             Nouvelle analyse
           </button>
@@ -338,9 +380,14 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
         </div>
       </section>
 
-      {data.positions.length > 0 && <OpenPositions positions={data.positions} trades={closed} />}
+      <section className="grid2">
+        <TiltCard tilt={tilt} />
+        <RulesCard rules={rules} total={usable.length} />
+      </section>
 
-      <Simulator trades={closed} />
+      {data.positions.length > 0 && <OpenPositions positions={data.positions} trades={usable} />}
+
+      <Simulator trades={usable} rules={rules} lastClosed={lastClosed} />
 
       <section className="card">
         <h3>Où tu gagnes, où tu perds</h3>
@@ -360,6 +407,27 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
 
       <TradeTable trades={closed} />
     </main>
+  );
+}
+
+function ShareButton() {
+  const [copied, setCopied] = useState(false);
+  if (!new URLSearchParams(window.location.search).get("wallet")) return null;
+  return (
+    <button
+      className="ghost"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(window.location.href);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        } catch {
+          /* clipboard refused: the URL stays visible in the address bar */
+        }
+      }}
+    >
+      {copied ? "Lien copié ✓" : "Copier le lien du rapport"}
+    </button>
   );
 }
 
@@ -458,6 +526,106 @@ function Breakdown({ title, rows }: { title: string; rows: GroupRow[] }) {
   );
 }
 
+// ---------------------------------------------------------------- tilt & rules
+
+function TiltCard({ tilt }: { tilt: TiltReport }) {
+  const { revenge: r, normal: n } = tilt;
+  if (r.n === 0) {
+    return (
+      <div className="card tilt">
+        <h3>Trading de revanche</h3>
+        <p className="muted">
+          Aucun trade ouvert dans les {tilt.windowMin} min qui suivent une perte. Tu sais faire une pause : c'est rare.
+        </p>
+      </div>
+    );
+  }
+  const worse = r.avgNet < n.avgNet;
+  return (
+    <div className="card tilt">
+      <h3>Trading de revanche</h3>
+      <p className="muted small">
+        Trades ouverts moins de {tilt.windowMin} min après la clôture d'un trade perdant, comparés à tous tes autres
+        trades.
+      </p>
+      {worse ? (
+        <p className="tilt-headline">
+          Après une perte, tu retrades en <b>{fmtDuration(tilt.medianDelaySec)}</b> (médiane). Ces{" "}
+          <b>{r.n} trades de revanche</b> t'ont coûté <b className="bad">{fmtUsd(-tilt.excessLoss)}</b> de plus que si
+          tu les avais tradés comme d'habitude.
+        </p>
+      ) : (
+        <p className="tilt-headline">
+          Tes {r.n} trades ouverts juste après une perte ne font pas pire que les autres : pas de tilt visible.
+        </p>
+      )}
+      <div className="tilt-compare">
+        <TiltColumn title="Après une perte" g={r} tone={worse ? "bad" : undefined} />
+        <TiltColumn title="Tes autres trades" g={n} />
+      </div>
+      {tilt.afterLiquidation.n >= 3 && (
+        <p className="sentence">
+          Juste après une <b>liquidation</b> : {tilt.afterLiquidation.n} trades, {fmtPct(tilt.afterLiquidation.winRate)}{" "}
+          gagnants, {fmtUsd(tilt.afterLiquidation.avgNet, true)} en moyenne.
+        </p>
+      )}
+      {tilt.leverageRatio != null && tilt.leverageRatio > 1.15 && (
+        <p className="sentence">
+          Et tu montes ton levier : ×{tilt.leverageRatio.toFixed(1).replace(".", ",")} par rapport au trade perdant
+          (médiane).
+        </p>
+      )}
+      <p className="muted small">
+        Solidité statistique : <b>{tilt.strength}</b>
+        {tilt.strength !== "nette" && " — la tendance existe mais les montants varient beaucoup d'un trade à l'autre"}.
+      </p>
+    </div>
+  );
+}
+
+function TiltColumn({ title, g, tone }: { title: string; g: TiltReport["normal"]; tone?: "bad" }) {
+  return (
+    <div className={`tilt-col ${tone ?? ""}`}>
+      <span className="kpi-label">{title}</span>
+      <span className={`kpi-value ${g.avgNet >= 0 ? "good" : "bad"}`}>{fmtUsd(g.avgNet, true)}</span>
+      <span className="kpi-sub">
+        net / trade · {g.n} trades · {fmtPct(g.winRate)} gagnants · ×{g.avgLeverage.toFixed(0)} moyen
+      </span>
+    </div>
+  );
+}
+
+function RulesCard({ rules, total }: { rules: RuleResult[]; total: number }) {
+  return (
+    <div className="card rules">
+      <h3>Tes règles d'or</h3>
+      <p className="muted small">
+        Les règles qui t'auraient fait gagner le plus, calculées sur tes {total} trades. Chacune est aussi vérifiée sur
+        tes 30 % de trades les plus récents, pour ne garder que celles qui tiennent encore.
+      </p>
+      {rules.length === 0 ? (
+        <p className="muted">Aucune règle simple n'aurait clairement amélioré ton résultat. Bon signe.</p>
+      ) : (
+        <ol className="rule-list">
+          {rules.map((r) => (
+            <li key={r.label}>
+              <b>{r.label}</b>
+              <span className="good">+{fmtUsd(r.saved)}</span>
+              <span className="muted small">
+                {r.broken} trades concernés · dont +{fmtUsd(r.recentSaved)} sur tes trades récents
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="muted small">
+        Estimation : on retire les trades qui enfreignent la règle, en supposant qu'ils n'ont pas influencé les autres.
+        Le simulateur ci-dessous te prévient si ton prochain trade en enfreint une.
+      </p>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- open positions
 
 function OpenPositions({ positions, trades }: { positions: OpenPosition[]; trades: Trade[] }) {
@@ -503,7 +671,7 @@ const fmtPct1 = (x: number) => `${(x * 100).toLocaleString("fr-FR", { maximumFra
 
 // ---------------------------------------------------------------- simulator
 
-function Simulator({ trades }: { trades: Trade[] }) {
+function Simulator({ trades, rules, lastClosed }: { trades: Trade[]; rules: RuleResult[]; lastClosed?: Trade }) {
   const assets = TRADABLE.filter((a) => trades.some((t) => t.asset === a));
   const [asset, setAsset] = useState<string>(assets[0] ?? "SOL");
   const [side, setSide] = useState<"long" | "short">("long");
@@ -511,10 +679,28 @@ function Simulator({ trades }: { trades: Trade[] }) {
   const r = useMemo(() => estimateRisk(trades, { leverage: lev, asset, side }), [trades, lev, asset, side]);
   const liq = r.liquidation;
   const level = liq.smoothed >= 0.25 ? "bad" : liq.smoothed >= 0.1 ? "warn" : "good";
+  // "Now" for the hour and revenge rules. For the demo, the last close is old: the revenge rule simply won't fire.
+  const now = Math.floor(Date.now() / 1000);
+  const broken = violations(rules, {
+    leverage: lev,
+    asset,
+    time: now,
+    lastClose: lastClosed?.closeTime != null ? { time: lastClosed.closeTime, netPnl: lastClosed.netPnl } : undefined,
+  });
 
   return (
     <section className="card simulator">
       <h3>Avant ton prochain trade</h3>
+      {broken.length > 0 && (
+        <div className="rule-alert">
+          {broken.map((r) => (
+            <p key={r.label}>
+              <b>⚠ Ce trade enfreint ta règle « {r.label} ».</b> Sur ton historique, la respecter t'aurait épargné{" "}
+              <b>{fmtUsd(r.saved)}</b> ({r.broken} trades).
+            </p>
+          ))}
+        </div>
+      )}
       <div className="sim-grid">
         <div className="sim-inputs">
           <label>

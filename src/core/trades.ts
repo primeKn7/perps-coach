@@ -154,3 +154,9 @@ export function buildTrades(events: PerpEvent[]): Trade[] {
 }
 
 export const closedTrades = (trades: Trade[]) => trades.filter((t) => t.status !== "open");
+
+/**
+ * Closed trades whose whole life is in the fetched history. Partial trades (opened before the history starts) have
+ * no opening fees and no known leverage: they stay in the totals and the table, but not in habits, risk or rules.
+ */
+export const analysableTrades = (trades: Trade[]) => trades.filter((t) => t.status !== "open" && !t.partial && t.leverage > 0);

@@ -13,7 +13,7 @@ npm test         # tests du cœur (décodage, trades, stats, risque, CSV)
 npm run build
 ```
 
-Bouton « Voir un exemple » : charge `public/demo/demo-api.json` (un vrai wallet : 524 trades, 46 liquidations) sans réseau.
+`/?demo` (non lié dans l'interface, secours hors réseau) : charge `public/demo/demo-api.json` (un vrai wallet : 524 trades, 46 liquidations) sans réseau.
 
 Pour un vrai wallet, la source par défaut est l'API publique Jupiter Perps (`perps-api.jup.ag`) : tout l'historique et les positions ouvertes en une seconde. Le mode « On-chain (vérification) » des réglages décode directement les events du programme via RPC (plus lent ; une clé RPC Helius/Triton se colle dans les réglages et reste dans le localStorage).
 
