@@ -1,28 +1,28 @@
 # Perps Coach
 
-Ton coach de risque Jupiter Perps. Colle une adresse Solana : l'app reconstruit tout l'historique de trades (ouverts, fermés, liquidés), calcule le PnL net après tous les frais, montre tes mauvaises habitudes et estime ton risque de liquidation avant le prochain trade. Export CSV Koinly / CoinTracker.
+A read-only risk coach for Jupiter Perps traders on Solana. Enter a wallet address to review open, closed, and liquidated trades, see net P&L after fees, spot trading patterns, estimate personal liquidation risk before a trade, and export records for Koinly or CoinTracker.
 
-Lecture seule : aucune connexion de wallet, aucune signature. Tout tourne dans le navigateur.
+Perps Coach never connects to a wallet or requests a signature. Analysis runs in your browser.
 
-## Lancer
+## Run locally
 
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # tests du cœur (décodage, trades, stats, risque, CSV)
+npm test         # core tests: decoding, trades, stats, risk, and CSV exports
 npm run build
 ```
 
-`/?demo` (non lié dans l'interface, secours hors réseau) : charge `public/demo/demo-api.json` (un vrai wallet : 524 trades, 46 liquidations) sans réseau.
+Open `/?demo` to load the bundled offline example from `public/demo/demo-api.json` (524 trades and 46 liquidations).
 
-Pour un vrai wallet, la source par défaut est l'API publique Jupiter Perps (`perps-api.jup.ag`) : tout l'historique et les positions ouvertes en une seconde. Le mode « On-chain (vérification) » des réglages décode directement les events du programme via RPC (plus lent ; une clé RPC Helius/Triton se colle dans les réglages et reste dans le localStorage).
+For a wallet address, the default data source is the public Jupiter Perps API (`perps-api.jup.ag`), which provides trade history and open positions. The optional **On-chain verification** mode decodes program events through an RPC provider. It can take longer; you can enter a Helius or Triton RPC URL in the app settings. The URL is stored in your browser's local storage.
 
-## Régénérer la démo
+## Refresh the demo snapshot
 
 ```bash
-npm run snapshot -- <wallet>          # écrit public/demo/demo-api.json
+npm run snapshot -- <wallet> [name]
 ```
 
-Plus de détails : [VISION.md](VISION.md), [AGENTS.md](AGENTS.md).
+See [VISION.md](VISION.md) for the project overview and [AGENTS.md](AGENTS.md) for contributor context.
 
-*Pas un conseil financier.*
+*This project does not provide financial advice.*
