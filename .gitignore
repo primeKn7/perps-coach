@@ -14,3 +14,5 @@ dist
 # Local tooling
 .omc/
 .claude/
+
+.vercel
