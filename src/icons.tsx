@@ -59,6 +59,20 @@ export const IconLink = (p: P) => (
   </Svg>
 );
 
+export const IconArrowRight = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 12h16" />
+    <path d="m14 6 6 6-6 6" />
+  </Svg>
+);
+
+export const IconArrowUpRight = (p: P) => (
+  <Svg {...p}>
+    <path d="M7 17 17 7" />
+    <path d="M8 7h9v9" />
+  </Svg>
+);
+
 export const IconLock = (p: P) => (
   <Svg {...p}>
     <rect x="5" y="11" width="14" height="9" rx="2" />

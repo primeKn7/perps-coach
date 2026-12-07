@@ -1,12 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { Progress } from "./core/fetchHistory";
 import { isValidAddress, TRADABLE } from "./core/jupiter";
 import { analysableTrades, closedTrades, type Trade } from "./core/trades";
 import { tiltEpisodes, tiltReport, type TiltReport } from "./core/tilt";
 import { bestRules, violations, type RuleResult } from "./core/rules";
 import { verdict, type Verdict } from "./core/verdict";
-import { IconAlert, IconCheck, IconDown, IconExternal, IconInfo, IconLink, IconLock } from "./icons";
-import { HOME_SHOWCASE } from "./core/showcase";
+import { IconAlert, IconArrowRight, IconArrowUpRight, IconCheck, IconDown, IconExternal, IconInfo, IconLink } from "./icons";
+import { PixelMarketStage, type MarketSignal } from "./PixelMarket";
+import { AnalyticsOverview } from "./AnalyticsOverview";
 import type { OpenPosition } from "./core/jupApi";
 import {
   breakdowns,
@@ -29,6 +30,7 @@ export default function App() {
   const [view, setView] = useState<View>({ kind: "home" });
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [showSettings, setShowSettings] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const abort = useRef<AbortController | null>(null);
 
   // A report has its own URL (?wallet=…), so it can be bookmarked or shared. ?demo opens the offline snapshot
@@ -52,7 +54,31 @@ export default function App() {
     window.scrollTo(0, 0);
   }, [view.kind]);
 
+  // The landing menu closes on Escape or on any click outside its column.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!(e.target instanceof Element) || !e.target.closest(".nav-left")) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
+  function openSettings() {
+    setMenuOpen(false);
+    setShowSettings(true);
+    requestAnimationFrame(() => document.querySelector(".footer")?.scrollIntoView({ behavior: "smooth", block: "end" }));
+  }
+
   function goHome() {
+    setMenuOpen(false);
     abort.current?.abort();
     if (window.location.search) window.history.pushState(null, "", window.location.pathname);
     setView({ kind: "home" });
@@ -88,14 +114,24 @@ export default function App() {
     }
   }
 
+  const home = view.kind === "home";
   return (
-    <div className="app">
-      <header className="topbar">
-        <button className="brand" onClick={goHome}>
-          <Logo /> Perps Coach
-        </button>
-        <span className="tag">Jupiter Perps · read-only</span>
-      </header>
+    <div className={`app ${home ? "app-landing" : ""}`}>
+      {home ? (
+        <LandingNav
+          open={menuOpen}
+          onToggle={() => setMenuOpen((v) => !v)}
+          onHome={goHome}
+          onSettings={openSettings}
+        />
+      ) : (
+        <header className="topbar">
+          <button className="brand" onClick={goHome}>
+            <Tiles /> Perps Coach
+          </button>
+          <span className="tag">Jupiter Perps · read-only</span>
+        </header>
+      )}
       {view.kind === "home" && (
         <Home error={view.error} onAnalyze={analyze} />
       )}
@@ -107,7 +143,7 @@ export default function App() {
         />
       )}
       {view.kind === "report" && <Report data={view.data} onBack={goHome} />}
-      <footer className="footer">
+      <footer className={`footer ${home ? "footer-landing" : ""}`}>
         {showSettings && (
           <DataSettings
             settings={settings}
@@ -120,7 +156,7 @@ export default function App() {
         )}
         <div className="footer-row">
           <span className="footer-brand">
-            <Logo /> Perps Coach
+            <Tiles /> Perps Coach
           </span>
           <nav className="footer-links" aria-label="Data and verification">
             <span>
@@ -139,21 +175,53 @@ export default function App() {
   );
 }
 
-/** Perps Coach mark: a drawdown caught and turned back up, the coach's job in one stroke. */
-function Logo() {
-  const id = useId();
+const REPO = "https://github.com/primeKn7/perps-coach";
+
+/** Full-bleed studio navigation: MENU on the left, brand tiles in the middle, contact on the right. */
+function LandingNav(props: { open: boolean; onToggle: () => void; onHome: () => void; onSettings: () => void }) {
   return (
-    <svg className="logo" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
-      <defs>
-        <linearGradient id={id} x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0" stopColor="#9945FF" />
-          <stop offset="1" stopColor="#14F195" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="8" fill="#16131f" />
-      <path d="M6 9 L13 20 L17 16 L26 7" fill="none" stroke={`url(#${id})`} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="26" cy="7" r="2.6" fill="#14F195" />
-    </svg>
+    <header className="landing-nav">
+      <div className="nav-side nav-left">
+        <button
+          className={`menu-pill ${props.open ? "open" : ""}`}
+          onClick={props.onToggle}
+          aria-expanded={props.open}
+          aria-haspopup="menu"
+          aria-controls="site-menu"
+        >
+          Menu
+          <span className="menu-square" aria-hidden="true"><i /><i /></span>
+        </button>
+        {props.open && (
+          <div className="nav-menu" id="site-menu" role="menu" aria-label="Site">
+            <button role="menuitem" onClick={props.onSettings}>
+              Data &amp; verification
+            </button>
+            <a role="menuitem" href={REPO} target="_blank" rel="noreferrer">
+              GitHub <IconArrowUpRight size={13} />
+            </a>
+          </div>
+        )}
+      </div>
+      <button className="tiles-btn" onClick={props.onHome} aria-label="Perps Coach home">
+        <Tiles />
+      </button>
+      <div className="nav-side nav-right">
+        <a className="nav-contact" href={REPO} target="_blank" rel="noreferrer">
+          Get in touch
+        </a>
+      </div>
+    </header>
+  );
+}
+
+/** Brand mark: two small chrome tiles. */
+function Tiles() {
+  return (
+    <span className="tiles" aria-hidden="true">
+      <span className="tile">P</span>
+      <span className="tile">C</span>
+    </span>
   );
 }
 
@@ -283,106 +351,70 @@ function Home(props: { error?: string; onAnalyze: (wallet: string) => void }) {
   const [tried, setTried] = useState(false);
   const clean = wallet.trim();
   const valid = isValidAddress(clean);
+  const signal: MarketSignal = valid ? "valid" : clean ? "typing" : "idle";
   // Say it is wrong only once the visitor tried, or once the text is long enough to be a finished address.
   const showError = !!clean && !valid && (tried || clean.length >= 32);
   return (
-    <main className="home">
-      <div className="home-pitch">
-        <h1>
-          Most perp traders don’t lose to the market.
-          <span className="h1-second">They lose to the trade right after a loss.</span>
-        </h1>
-        <p className="lead">
-          Paste a Solana wallet. Perps Coach rebuilds every Jupiter Perps trade, prices your habits in dollars, and tells
-          you the one to fix first.
-        </p>
-        <form
-          className="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setTried(true);
-            if (valid) props.onAnalyze(clean);
-          }}
-          noValidate
-        >
-          <div className={`field ${valid ? "ok" : ""}`}>
-            <input
-              value={wallet}
-              onChange={(e) => setWallet(e.target.value)}
-              placeholder="Paste a Solana wallet address"
-              aria-label="Solana wallet address"
-              aria-invalid={showError}
-              aria-describedby="wallet-help"
-              spellCheck={false}
-              autoComplete="off"
-              autoFocus
-            />
-            {valid && <IconCheck className="field-ok" size={18} />}
-          </div>
-          <button className="primary">Get my verdict</button>
-        </form>
-        <p id="wallet-help" className={`hint ${showError || props.error ? "bad" : ""}`} role="status" aria-live="polite">
-          {props.error
-            ? props.error
-            : showError
-              ? "This doesn’t look like a Solana address. It should be 32 to 44 letters and numbers."
-              : tried && !clean
-                ? "Paste a wallet address first."
-                : "Any wallet that traded on Jupiter Perps. Results in a few seconds."}
-        </p>
-        <ul className="promises">
-          <li>
-            <IconLock size={15} /> Read-only: no wallet connection, no signature
-          </li>
-          <li>
-            <IconCheck size={15} /> Every trade links to its transaction on Solscan
-          </li>
-        </ul>
-      </div>
-      <ShowcaseCard />
+    <main className="landing">
+      <section className="home">
+        <div className="home-copy">
+          <h1>
+            Know your risk
+            <span className="h1-second">before you trade.</span>
+          </h1>
+          <p className="lead">
+            Paste your Jupiter Perps wallet. See the real PnL after fees, the habits costing you money, and your risk
+            before the next trade.
+          </p>
+          <form
+            className="hero-actions"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setTried(true);
+              if (valid) props.onAnalyze(clean);
+            }}
+            noValidate
+          >
+            <div className={`wallet-pill ${valid ? "ok" : ""} ${showError ? "bad" : ""}`}>
+              <input
+                value={wallet}
+                onChange={(e) => setWallet(e.target.value)}
+                placeholder="Paste a Solana wallet address"
+                aria-label="Solana wallet address"
+                aria-invalid={showError}
+                aria-describedby="wallet-help"
+                spellCheck={false}
+                autoComplete="off"
+                autoFocus
+              />
+              <button className="analyze-btn" type="submit" aria-label="Analyze wallet">
+                <IconArrowRight size={17} />
+              </button>
+            </div>
+            <a className="cta-pill" href={REPO} target="_blank" rel="noreferrer">
+              Get in touch
+              <span className="cta-orb"><IconArrowUpRight size={15} /></span>
+            </a>
+          </form>
+          <p
+            id="wallet-help"
+            className={`hero-hint ${showError || props.error ? "bad" : ""}`}
+            role="status"
+            aria-live="polite"
+          >
+            {props.error
+              ? props.error
+              : showError
+                ? "This doesn’t look like a Solana address. It should be 32 to 44 letters and numbers."
+                : tried && !clean
+                  ? "Paste a wallet address first."
+                  : "Read-only analysis. No wallet connection or signature required."}
+          </p>
+        </div>
+        <PixelMarketStage signal={signal} />
+      </section>
+      <span className="edge-word" aria-hidden="true">Perps Coach</span>
     </main>
-  );
-}
-
-/** A real report excerpt (see core/showcase.ts): what the product says, before the visitor pastes anything. */
-function ShowcaseCard() {
-  const x = HOME_SHOWCASE;
-  const W = 320;
-  const H = 72;
-  const min = Math.min(0, ...x.equity);
-  const max = Math.max(0, ...x.equity);
-  const y = (v: number) => H - 4 - ((v - min) / (max - min || 1)) * (H - 8);
-  const pts = x.equity.map((v, i) => `${((i / (x.equity.length - 1)) * W).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  return (
-    <aside className="showcase" aria-label="Excerpt from a real report">
-      <p className="showcase-source">From a real report · {x.trades} Jupiter Perps trades</p>
-      <p className="showcase-verdict">
-        Down <span className="bad">{fmtUsd(Math.abs(x.net))}</span> after fees. Revenge trading cost{" "}
-        <span className="bad">{fmtUsd(x.revengeCost)}</span>.
-      </p>
-      <svg className="showcase-curve" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
-        aria-label="Cumulative net PnL of this wallet">
-        <line x1="0" x2={W} y1={y(0)} y2={y(0)} className="zero" />
-        <polyline points={pts} />
-      </svg>
-      <div className="showcase-compare">
-        <div>
-          <span>Opened within 15 min of a loss</span>
-          <b className="bad">{fmtUsd(x.revengeAvg, true)}</b>
-          <small>per trade · {x.revengeTrades} trades</small>
-        </div>
-        <div>
-          <span>All other trades</span>
-          <b className="good">{fmtUsd(x.othersAvg, true)}</b>
-          <small>per trade · {x.trades - x.revengeTrades} trades</small>
-        </div>
-      </div>
-      <p className="showcase-fix">
-        <span>Start here</span>
-        {x.fixLabel}
-        <b className="good">+{fmtUsd(x.fixSaved)}</b>
-      </p>
-    </aside>
   );
 }
 
@@ -484,6 +516,8 @@ function Report({ data, onBack }: { data: Dataset; onBack: () => void }) {
       )}
 
       <VerdictHero v={v} />
+
+      <AnalyticsOverview trades={closed} summary={s} />
 
       <MoneyStory trades={usable} tilt={tilt} />
 
@@ -695,6 +729,7 @@ function MoneyStory({ trades, tilt }: { trades: Trade[]; tilt: TiltReport }) {
   const x = (i: number) => (i / (ys.length - 1)) * W;
   const y = (v: number) => H - TICKS - 12 - ((v - min) / span) * (H - TICKS - 34);
   const line = ys.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const pathD = ys.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
   const index = new Map(pts.map((t, i) => [t.id, i + 1]));
   const liqs = pts.map((t, i) => ({ t, i: i + 1 })).filter((p) => p.t.status === "liquidated");
   const revenge = pts.map((t, i) => ({ t, i: i + 1 })).filter((p) => tilt.revengeIds.has(p.t.id));
@@ -722,17 +757,51 @@ function MoneyStory({ trades, tilt }: { trades: Trade[]; tilt: TiltReport }) {
           {band && <rect x={band.x0} y={0} width={band.x1 - band.x0} height={H - TICKS} className="episode" />}
           <line x1="0" x2={W} y1={y(0)} y2={y(0)} className="zero" />
           <polygon points={`0,${y(0)} ${line} ${W},${y(0)}`} className={last >= 0 ? "area good" : "area bad"} />
-          <polyline points={line} className={last >= 0 ? "curve good" : "curve bad"} />
+          <path d={pathD} pathLength={1000} fill="none" className={last >= 0 ? "curve good" : "curve bad"} />
           {revenge.map(({ t, i }) => (
-            <line key={t.id} x1={x(i)} x2={x(i)} y1={H - TICKS + 3} y2={H - 3} className="revenge-tick">
+            <line
+              key={t.id}
+              x1={x(i)}
+              x2={x(i)}
+              y1={H - TICKS + 3}
+              y2={H - 3}
+              className="revenge-tick"
+              style={{ animationDelay: `${(i / Math.max(1, pts.length)) * 2.4}s` }}
+            >
               <title>Revenge trade {t.asset} {t.leverage.toFixed(1)}×: {fmtUsd(t.netPnl, true)}</title>
             </line>
           ))}
           {liqs.map(({ t, i }) => (
-            <circle key={t.id} cx={x(i)} cy={y(ys[i])} r="4" className="liq-dot">
-              <title>Liquidation {t.asset} {t.leverage.toFixed(1)}×: {fmtUsd(t.netPnl, true)}</title>
-            </circle>
+            <Fragment key={t.id}>
+              <circle
+                key={`${t.id}-ripple`}
+                cx={x(i)}
+                cy={y(ys[i])}
+                r="4"
+                className="liq-ripple"
+                style={{ animationDelay: `${(i / Math.max(1, pts.length)) * 2.4}s` }}
+                aria-hidden="true"
+              />
+              <circle
+                key={t.id}
+                cx={x(i)}
+                cy={y(ys[i])}
+                r="4"
+                className="liq-dot"
+                style={{ animationDelay: `${(i / Math.max(1, pts.length)) * 2.4}s` }}
+              >
+                <title>Liquidation {t.asset} {t.leverage.toFixed(1)}×: {fmtUsd(t.netPnl, true)}</title>
+              </circle>
+            </Fragment>
           ))}
+          <circle
+            cx={x(ys.length - 1)}
+            cy={y(last)}
+            r="5"
+            className="end-dot"
+            fill={last >= 0 ? "#34d399" : "#ff6b6b"}
+            aria-hidden="true"
+          />
         </svg>
         {band && (
           <span className="episode-label" style={{ left: `${Math.min((band.x0 / W) * 100, 70)}%` }}>
