@@ -24,7 +24,7 @@ import { estimateRisk } from "./core/risk";
 import { coinTrackerCsv, koinlyCsv, rawCsv } from "./core/csv";
 import { download, loadDemo, loadSettings, loadWallet, saveSettings, type Dataset, type Settings } from "./data";
 
-type View = { kind: "home"; error?: string } | { kind: "loading"; progress: Progress | null } | { kind: "report"; data: Dataset };
+type View = { kind: "home"; error?: string; retryWithApi?: string; wallet?: string } | { kind: "loading"; progress: Progress | null } | { kind: "report"; data: Dataset };
 
 export default function App() {
   const [view, setView] = useState<View>({ kind: "home" });
@@ -85,6 +85,10 @@ export default function App() {
   }
 
   async function analyze(wallet: string, push = true) {
+    return analyzeWith(wallet, settings, push);
+  }
+
+  async function analyzeWith(wallet: string, settings: Settings, push = true) {
     if (push && new URLSearchParams(window.location.search).get("wallet") !== wallet) {
       window.history.pushState(null, "", `${window.location.pathname}?wallet=${wallet}`);
     }
@@ -97,12 +101,23 @@ export default function App() {
       setView({ kind: "report", data });
     } catch (e) {
       if (ctrl.signal.aborted) return;
-      const hint =
-        settings.source === "rpc"
-          ? "Try your own RPC (“Verify on-chain” link at the bottom of the page)."
-          : "The Jupiter API is not responding: try again, or switch to on-chain mode (“Verify on-chain” link at the bottom of the page).";
-      setView({ kind: "home", error: `Could not load the history: ${(e as Error).message}. ${hint}` });
+      // Technical details go to the console for us; the person gets a sentence and a way out.
+      console.error("Perps Coach: loading failed", e);
+      setView({
+        kind: "home",
+        error: friendlyError(e, settings.source),
+        wallet,
+        retryWithApi: settings.source === "rpc" ? wallet : undefined,
+      });
     }
+  }
+
+  function retryWithApi(wallet: string) {
+    const s = { ...settings, source: "api" as const };
+    setSettings(s);
+    saveSettings(s);
+    // loadWallet reads the settings it is given, so pass the new ones right away.
+    void analyzeWith(wallet, s);
   }
 
   async function demo() {
@@ -110,7 +125,8 @@ export default function App() {
     try {
       setView({ kind: "report", data: await loadDemo() });
     } catch (e) {
-      setView({ kind: "home", error: (e as Error).message });
+      console.error("Perps Coach: demo failed", e);
+      setView({ kind: "home", error: "The example report could not be loaded." });
     }
   }
 
@@ -133,7 +149,8 @@ export default function App() {
         </header>
       )}
       {view.kind === "home" && (
-        <Home error={view.error} onAnalyze={analyze} />
+        <Home key={view.wallet ?? "empty"} initialWallet={view.wallet} error={view.error} onAnalyze={analyze}
+          onRetryWithApi={view.retryWithApi ? () => retryWithApi(view.retryWithApi!) : undefined} />
       )}
       {view.kind === "loading" && (
         <Loading
@@ -271,7 +288,8 @@ function DataSettings(props: { settings: Settings; onSettings: (s: Settings) => 
         />
       </label>
       <p className="hint">
-        The public Solana RPC is very slow (~1 transaction/s). A free Helius, QuickNode or Triton key makes the analysis 10 to 50× faster. It stays in your browser.
+        On-chain mode needs your own RPC URL: the public Solana endpoint refuses requests from websites. A free Helius,
+        QuickNode or Triton key works. It stays in your browser.
       </p>
       <label>
         Transactions to read (most recent)
@@ -290,6 +308,25 @@ function DataSettings(props: { settings: Settings; onSettings: (s: Settings) => 
       )}
     </div>
   );
+}
+
+// ---------------------------------------------------------------- errors
+
+/** Turns a loading failure into a sentence a trader can act on. Raw details stay in the console. */
+function friendlyError(e: unknown, source: Settings["source"]): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (source === "rpc") {
+    if (/\b403\b|forbidden/i.test(msg))
+      return "The public Solana RPC refused the request: it blocks calls coming from websites. Use the Jupiter API, or add your own RPC URL in “Verify on-chain” below.";
+    if (/\b429\b|rate/i.test(msg))
+      return "The Solana RPC is rate-limiting us. Wait a minute, or add your own RPC URL in “Verify on-chain” below.";
+    return "We could not read this wallet on-chain. Check your RPC URL in “Verify on-chain” below, or use the Jupiter API.";
+  }
+  if (/Failed to fetch|NetworkError|Load failed/i.test(msg))
+    return "We could not reach Jupiter. Check your internet connection and try again.";
+  if (/Jupiter API (4\d\d)/.test(msg)) return "Jupiter did not accept this request. Check the address and try again.";
+  if (/Jupiter API (5\d\d)/.test(msg)) return "Jupiter’s API is having trouble right now. Try again in a minute, or verify on-chain below.";
+  return "Something went wrong while loading this wallet. Try again in a moment.";
 }
 
 // ---------------------------------------------------------------- motion
@@ -346,8 +383,14 @@ function useReveal(dep: unknown) {
 
 // ---------------------------------------------------------------- home
 
-function Home(props: { error?: string; onAnalyze: (wallet: string) => void }) {
-  const [wallet, setWallet] = useState("");
+function Home(props: {
+  error?: string;
+  initialWallet?: string;
+  onAnalyze: (wallet: string) => void;
+  onRetryWithApi?: () => void;
+}) {
+  // After a failed load the address stays in the field, so the person can retry without pasting it again.
+  const [wallet, setWallet] = useState(props.initialWallet ?? "");
   const [tried, setTried] = useState(false);
   const clean = wallet.trim();
   const valid = isValidAddress(clean);
@@ -410,6 +453,11 @@ function Home(props: { error?: string; onAnalyze: (wallet: string) => void }) {
                   ? "Paste a wallet address first."
                   : "Read-only analysis. No wallet connection or signature required."}
           </p>
+          {props.error && props.onRetryWithApi && (
+            <button type="button" className="ghost retry" onClick={props.onRetryWithApi}>
+              Use the Jupiter API instead
+            </button>
+          )}
         </div>
         <PixelMarketStage signal={signal} />
       </section>
@@ -646,7 +694,7 @@ function VerdictHero({ v }: { v: Verdict }) {
       </p>
       {v.fix && (
         <p className="verdict-fix">
-          <span className="fix-label">Start here</span>
+          <span className="fix-label">Start here:</span>
           <b>{v.fix.label}</b>
           <span className="good">+{fmtUsd(v.fix.saved)} on your history</span>
         </p>
@@ -987,6 +1035,9 @@ function OpenPositions({ positions, trades }: { positions: OpenPosition[]; trade
               <div className="position-head">
                 <b>
                   {p.side === "long" ? "Long" : "Short"} {p.asset} {p.leverage.toFixed(1)}×
+                  <span className={`risk-pill ${level}`}>
+                    {level === "bad" ? "High risk" : level === "warn" ? "Watch it" : "Calm"}
+                  </span>
                 </b>
                 <span className={p.pnlAfterFees >= 0 ? "good" : "bad"}>{fmtUsd(p.pnlAfterFees, true)} after fees</span>
               </div>
