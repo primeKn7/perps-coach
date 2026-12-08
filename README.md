@@ -5,8 +5,11 @@
 Perps Coach is a read-only risk coach for Jupiter Perps traders. It rebuilds every trade from public data, prices your habits in dollars, and tells you the one rule that would have saved you the most money.
 
 - **Live app:** https://perps-coach.vercel.app
-- **Demo video:** _link to be added_
+- **Pitch video:** https://youtu.be/qjNGbKzcnMU
+- **Technical video:** https://youtu.be/MQaeAOvq_h0
 - **Hackathon:** [Solana — Perps & Prediction Markets](https://hackathons.solana.com/hackathons/perps-and-prediction-markets), main track
+
+_The pitch and technical videos were produced with AI (synthetic voice-over, motion-design visuals and editing)._
 
 No wallet connection, no signature, no backend. Everything runs in your browser.
 
