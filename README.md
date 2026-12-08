@@ -29,6 +29,8 @@ Generic dashboards show totals. They do not tell a trader *what to change*.
 
 On a real wallet with 524 Jupiter Perps trades (bundled as the offline snapshot):
 
+**Test wallet:** `Dwuj6toBNw6ti1BWqVxiD8Usj2XprucPp4YcKLiRxvso`
+
 | | |
 |---|---|
 | Net PnL after fees | **−$2,517** |
